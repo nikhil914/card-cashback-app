@@ -71,7 +71,12 @@ jobs:
           else
             notes=(--generate-notes)
           fi
-          gh release create "$GITHUB_REF_NAME" "$apk" --title "$GITHUB_REF_NAME" "${notes[@]}" --verify-tag
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+            [ "${notes[0]}" = --notes-file ] && gh release edit "$GITHUB_REF_NAME" "${notes[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" --title "$GITHUB_REF_NAME" "${notes[@]}" --verify-tag
+          fi
 
       - name: Report errors
         if: failure()

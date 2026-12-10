@@ -20,7 +20,7 @@ Releases and debug builds share one signing key, so any newer build installs ove
 
 ## Release
 
-Push a tag like `v1.0.0`. The Build workflow builds `assembleRelease` and creates the GitHub release.
+Push a tag like `v1.0.0`, or publish a release with a new tag from the Releases page. The Build workflow builds `assembleRelease` and creates the GitHub release.
 Notes come from `docs/releases/<tag>.md` when that file exists.
 
 ## Build

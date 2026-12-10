@@ -38,12 +38,15 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.nikhil914.cashback.app.ai.SmartAssist
+import kotlinx.coroutines.Dispatchers
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var scanner: InboxScanner
     @Inject lateinit var uiPrefs: UiPrefs
+    @Inject lateinit var smart: SmartAssist
 
     private var unlocked by mutableStateOf(false)
     private var lastUnlock = 0L
@@ -93,6 +96,8 @@ class MainActivity : FragmentActivity() {
                 authenticate()
             }
             if (s.onboarded) runCatching { scanner.catchUp("APP_OPEN") }
+            // Model work only while the app is open: AICore refuses background calls, and it saves battery.
+            if (s.onboarded) launch(Dispatchers.IO) { runCatching { smart.onForeground() } }
         }
     }
 

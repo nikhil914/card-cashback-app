@@ -62,6 +62,8 @@ import com.nikhil914.cashback.app.ui.design.moneyString
 import com.nikhil914.cashback.engine.DUBAI
 import com.nikhil914.cashback.engine.Money
 import com.nikhil914.cashback.engine.MonthlyPlan
+import com.nikhil914.cashback.engine.MonthForecast
+import com.nikhil914.cashback.engine.CategoryRoute
 import com.nikhil914.cashback.engine.Optimizer
 import com.nikhil914.cashback.engine.model.Category
 import com.nikhil914.cashback.parser.Amounts
@@ -113,10 +115,14 @@ fun PlanScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
     var running by remember { mutableStateOf(false) }
     var addCat by remember { mutableStateOf<Category?>(null) }
     val scope = rememberCoroutineScope()
+    var forecast by remember { mutableStateOf<MonthForecast?>(null) }
+    var routes by remember { mutableStateOf<List<CategoryRoute>>(emptyList()) }
     LaunchedEffect(Unit) {
         if (expected.isEmpty()) {
-            val avg = vm.averageSpend()
-            avg.ifEmpty { DEFAULT_EXPECTED }.forEach { (k, v) -> expected[k] = v.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() }
+            val f = runCatching { vm.forecast() }.getOrNull()
+            forecast = f
+            val left = f?.remaining.orEmpty()
+            left.ifEmpty { DEFAULT_EXPECTED }.forEach { (k, v) -> expected[k] = v.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() }
         }
     }
     val run: () -> Unit = run@{
@@ -130,6 +136,7 @@ fun PlanScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                 p to best
             }
             plan = p
+            routes = vm.routes(p, s.usableHeld)
             single = best
             running = false
         }
@@ -150,6 +157,12 @@ fun PlanScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                 Spacer(Modifier.height(Space.s))
                 if (p.sentences.isEmpty()) Text(stringResource(R.string.plan_empty), style = CbType.body, color = Cb.colors.textSecondary)
                 p.sentences.forEach { Text("• $it", style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.padding(vertical = 2.dp)) }
+            }
+            if (routes.isNotEmpty()) {
+                SectionHeader(stringResource(R.string.plan_routes))
+                CbCard {
+                    routes.forEach { r -> Text("• ${r.sentence()}", style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.padding(vertical = 2.dp)) }
+                }
             }
             val chips = snap?.cards.orEmpty().associate { it.entity.id to it.chip() }
             p.cards.filter { it.allocation.isNotEmpty() }.forEach { cp ->
@@ -174,7 +187,8 @@ fun PlanScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                 }
             }
         }
-        SectionHeader(stringResource(R.string.expected_spend))
+        forecast?.let { f -> ForecastCard(f) }
+        SectionHeader(stringResource(R.string.expected_rest_of_month))
         Text(stringResource(R.string.expected_spend_hint), style = CbType.caption, color = Cb.colors.textSecondary)
         val cats = (expected.keys + PLAN_DEFAULT_CATS).distinct()
         cats.forEach { c -> AmountField(c.label(), expected[c].orEmpty(), { expected[c] = it }) }
@@ -183,6 +197,43 @@ fun PlanScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
             PrimaryButton(stringResource(if (running) R.string.working else R.string.make_plan), { run() }, enabled = !running && snap != null)
         }
     }
+}
+
+@Composable
+private fun ForecastCard(f: MonthForecast) {
+    SectionHeader(stringResource(R.string.forecast_title))
+    CbCard {
+        Text(
+            stringResource(R.string.forecast_line, moneyString(f.expectedTotal, MoneyMode.WHOLE), moneyString(f.spentSoFar, MoneyMode.WHOLE)),
+            style = CbType.bodyStrong, color = Cb.colors.textPrimary,
+        )
+        Text(
+            if (f.historyMonths == 0) stringResource(R.string.forecast_basis_none) else stringResource(R.string.forecast_basis, f.historyMonths),
+            style = CbType.caption, color = Cb.colors.textSecondary,
+        )
+        f.categories.take(6).forEach { c ->
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text(c.category.label(), style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.weight(1f))
+                Text("${moneyString(c.spentSoFar, MoneyMode.WHOLE)} / ${moneyString(c.expectedTotal, MoneyMode.WHOLE)}", style = CbType.body, color = Cb.colors.textSecondary)
+            }
+        }
+        val due = f.dueBills
+        if (due.isNotEmpty()) {
+            Spacer(Modifier.height(Space.s))
+            Text(stringResource(R.string.forecast_bills_due), style = CbType.label, color = Cb.colors.textSecondary)
+            due.forEach { b ->
+                Text(stringResource(R.string.forecast_bill, b.merchant, moneyString(b.typicalAed, MoneyMode.WHOLE), ordinal(b.dayOfMonth)), style = CbType.caption, color = Cb.colors.textSecondary)
+            }
+        }
+    }
+}
+
+private fun ordinal(d: Int): String = d.toString() + when {
+    d in 11..13 -> "th"
+    d % 10 == 1 -> "st"
+    d % 10 == 2 -> "nd"
+    d % 10 == 3 -> "rd"
+    else -> "th"
 }
 
 @Composable

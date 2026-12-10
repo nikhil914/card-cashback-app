@@ -18,6 +18,17 @@ import com.nikhil914.cashback.data.db.UserTemplateEntity
 import com.nikhil914.cashback.data.db.WakeEventEntity
 import com.nikhil914.cashback.data.repo.BackupManager
 import com.nikhil914.cashback.data.repo.CatalogRepository
+import com.nikhil914.cashback.data.repo.CategoryBrain
+import com.nikhil914.cashback.app.ai.OnDeviceAi
+import com.nikhil914.cashback.app.ai.SmartAssist
+import com.nikhil914.cashback.app.ai.Answer
+import com.nikhil914.cashback.engine.MonthForecast
+import com.nikhil914.cashback.engine.Forecaster
+import com.nikhil914.cashback.engine.HeldCard
+import com.nikhil914.cashback.engine.MonthlyPlan
+import com.nikhil914.cashback.engine.Nudges
+import com.nikhil914.cashback.engine.CategoryRoute
+import com.nikhil914.cashback.parser.smart.CategoryGuess
 import com.nikhil914.cashback.data.repo.CatalogUpdate
 import com.nikhil914.cashback.data.repo.ChangeBus
 import com.nikhil914.cashback.data.repo.Ingest
@@ -57,7 +68,14 @@ class AppViewModel @Inject constructor(
     private val bus: ChangeBus,
     private val backup: BackupManager,
     private val uiPrefsRepo: UiPrefs,
+    private val brain: CategoryBrain,
+    val smart: SmartAssist,
+    val nano: OnDeviceAi,
 ) : ViewModel() {
+
+    init {
+        launch { brain.suggester() }
+    }
 
     val ui: StateFlow<UiPrefsState> = uiPrefsRepo.prefs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiPrefsState())
@@ -138,7 +156,25 @@ class AppViewModel @Inject constructor(
 
     fun normaliseMerchant(raw: String): String = Merchants.normalise(raw).name
 
-    fun guessCategory(raw: String): Category = Merchants.categoryFor(Merchants.normalise(raw).name)
+    /** Confident category for a merchant typed or captured, else OTHER. */
+    fun guessCategory(raw: String): Category = brain.guessNow(raw).let { if (it.confident) it.category else Category.OTHER }
+
+    /** Best guess with up to three likely categories, for one-tap chips. */
+    fun categoryGuess(raw: String): CategoryGuess = brain.guessNow(raw)
+
+    fun runSmartNow(onDone: () -> Unit) = launch {
+        smart.onForeground(force = true)
+        withContext(Dispatchers.Main) { onDone() }
+    }
+
+    suspend fun ask(question: String): Answer? = withContext(Dispatchers.IO) { smart.answer(question, snapshot.value) }
+
+    /** This month's spend forecast from up to six months of history. */
+    suspend fun forecast(): MonthForecast = withContext(Dispatchers.IO) {
+        Forecaster.forecast(portfolio.recentSpends(months = 6), portfolio.today())
+    }
+
+    fun routes(plan: MonthlyPlan, cards: List<HeldCard>): List<CategoryRoute> = Nudges.routes(plan, cards)
 
     // Payments
 

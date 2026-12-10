@@ -45,6 +45,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nikhil914.cashback.app.screens.AskScreen
 import com.nikhil914.cashback.app.screens.BillsScreen
 import com.nikhil914.cashback.app.screens.CardDetailScreen
 import com.nikhil914.cashback.app.screens.CardEditScreen
@@ -79,6 +80,7 @@ object Routes {
     const val CATALOG = "catalog"
     const val OFFERS = "offers"
     const val PLAN = "plan"
+    const val ASK = "ask"
     const val SETTINGS = "settings"
     const val WAKES = "wakes"
     const val REVIEW = "review"
@@ -183,6 +185,7 @@ fun AppRoot(link: Uri?, onLinkHandled: () -> Unit, vm: MainViewModel = hiltViewM
                     composable(Routes.CATALOG) { CatalogBrowserScreen(nav) }
                     composable(Routes.OFFERS) { OffersScreen(nav) }
                     composable(Routes.PLAN) { PlanScreen(nav) }
+                    composable(Routes.ASK) { AskScreen(nav) }
                     composable(Routes.SETTINGS) { SettingsScreen(nav) }
                     composable(Routes.WAKES) { WakeLogScreen(nav) }
                     composable(Routes.REVIEW) { ReviewScreen(nav) }

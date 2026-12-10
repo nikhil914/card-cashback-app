@@ -120,6 +120,25 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
             }
         }
 
+        SectionHeader(stringResource(R.string.ai_section))
+        CbCard {
+            val aiStatus by vm.nano.status.collectAsStateWithLifecycle()
+            AiStatusLine(aiStatus, ui.onDeviceAi)
+            SwitchRow(stringResource(R.string.ai_on_device), ui.onDeviceAi, { v -> vm.setUi { setOnDeviceAi(v) } }, caption = stringResource(R.string.ai_on_device_caption))
+            SwitchRow(stringResource(R.string.ai_cloud), ui.cloudAi, { v -> vm.setUi { setCloudAi(v) } }, caption = stringResource(R.string.ai_cloud_caption))
+            if (ui.cloudAi) {
+                var key by remember(ui.cloudApiKey) { mutableStateOf(ui.cloudApiKey) }
+                TextInput(stringResource(R.string.ai_cloud_key), key, { key = it })
+                TextLink(stringResource(R.string.ai_save_key), { vm.setUi { setCloudApiKey(key) }; message = savedText })
+                TextLink(stringResource(R.string.ai_cloud_get_key), {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey")))
+                })
+            }
+            SwitchRow(stringResource(R.string.ai_missed_nudge), ui.missedNudge, { v -> vm.setUi { setMissedNudge(v) } })
+            val doneText = stringResource(R.string.ai_done)
+            TextLink(stringResource(R.string.ai_run_now), { vm.runSmartNow { message = doneText } })
+        }
+
         SectionHeader(stringResource(R.string.set_alerts))
         CbCard {
             SwitchRow(stringResource(R.string.alert_post_purchase), ui.postPurchaseNote, { v -> vm.setUi { setPostPurchaseNote(v) } }, caption = stringResource(R.string.alert_post_purchase_caption))

@@ -22,6 +22,10 @@ import com.nikhil914.cashback.data.db.AppDatabase
 import com.nikhil914.cashback.data.repo.ChangeBus
 import com.nikhil914.cashback.data.repo.Portfolio
 import com.nikhil914.cashback.engine.CashbackEngine
+import com.nikhil914.cashback.engine.Nudges
+import com.nikhil914.cashback.capture.Alert
+import com.nikhil914.cashback.capture.Notifier
+import com.nikhil914.cashback.data.repo.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filter
@@ -43,6 +47,8 @@ class PostPurchaseNotifier @Inject constructor(
     private val db: AppDatabase,
     private val portfolio: Portfolio,
     private val uiPrefs: UiPrefs,
+    private val notifier: Notifier,
+    private val settings: SettingsRepository,
 ) {
     private val seen = context.getSharedPreferences("post_purchase", Context.MODE_PRIVATE)
 
@@ -59,7 +65,8 @@ class PostPurchaseNotifier @Inject constructor(
     }
 
     private suspend fun handle() {
-        if (!uiPrefs.current().postPurchaseNote) return
+        val prefs = uiPrefs.current()
+        if (!prefs.postPurchaseNote && !prefs.missedNudge) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -71,6 +78,8 @@ class PostPurchaseNotifier @Inject constructor(
 
         val snap = portfolio.snapshot()
         val card = snap.cards.firstOrNull { it.entity.id == t.userCardId } ?: return
+        smartNudges(snap, card, t, prefs.missedNudge)
+        if (!prefs.postPurchaseNote) return
         val amount = com.nikhil914.cashback.engine.Money.fromFils(t.amountFils)
         val parts = ArrayList<String>()
         val merchant = t.merchantName ?: t.merchantRaw
@@ -97,6 +106,29 @@ class PostPurchaseNotifier @Inject constructor(
             .setOnlyAlertOnce(true)
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(NOTE_ID, n) }
+    }
+
+    /** Right after the purchase: a better card for next time, and "nearly unlocked" or "nearly capped" heads-ups. */
+    private suspend fun smartNudges(
+        snap: com.nikhil914.cashback.data.repo.PortfolioSnapshot,
+        card: com.nikhil914.cashback.data.repo.CardView,
+        t: com.nikhil914.cashback.data.db.TransactionEntity,
+        missed: Boolean,
+    ) {
+        if (missed && card.usable) {
+            Portfolio.toSpend(t)?.let { spend ->
+                Nudges.missedCashback(spend, card.entity.id, snap.usableHeld, snap.offers)?.let { n ->
+                    notifier.show(Alert(n.key, "spend", n.title, n.text))
+                }
+            }
+        }
+        val tracker = card.tracker ?: return
+        if (!card.usable) return
+        val s = settings.current()
+        for (n in Nudges.thresholds(card.entity.id, card.name, card.period.start.toString(), tracker)) {
+            val on = if (n.key.startsWith("near-min")) s.alertMinSpend else s.alertCapReached
+            if (on) notifier.show(Alert(n.key, "spend", n.title, n.text))
+        }
     }
 
     private fun capLeftText(card: com.nikhil914.cashback.data.repo.CardView, t: com.nikhil914.cashback.data.db.TransactionEntity): String? {

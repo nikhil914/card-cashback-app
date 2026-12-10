@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -103,9 +104,12 @@ fun NowScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
     val plan by produceState<List<String>?>(null, s) {
         val p = s ?: return@produceState
         if (p.usableHeld.isEmpty()) { value = emptyList(); return@produceState }
-        val avg = vm.averageSpend()
+        val left = runCatching { vm.forecast().remaining }.getOrDefault(emptyMap())
         value = withContext(Dispatchers.Default) {
-            runCatching { Optimizer.plan(avg.ifEmpty { DEFAULT_EXPECTED }, p.usableHeld).sentences }.getOrDefault(emptyList())
+            runCatching {
+                val plan = Optimizer.plan(left.ifEmpty { DEFAULT_EXPECTED }, p.usableHeld)
+                vm.routes(plan, p.usableHeld).map { it.sentence() }.ifEmpty { plan.sentences }
+            }.getOrDefault(emptyList())
         }
     }
 
@@ -118,6 +122,9 @@ fun NowScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
         item(key = "top") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.app_name), style = CbType.label, color = Cb.colors.textSecondary, modifier = Modifier.weight(1f))
+                IconButton(onClick = { nav.navigate(Routes.ASK) }) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = stringResource(R.string.ask), tint = Cb.colors.textSecondary)
+                }
                 IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) {
                     Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings), tint = Cb.colors.textSecondary)
                 }

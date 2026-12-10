@@ -21,6 +21,13 @@ data class UiPrefsState(
     val tileOffered: Boolean = false,
     /** Best card id per category the last time the user opened that category. */
     val seenBest: Map<Category, Long> = emptyMap(),
+    /** Use Gemini Nano on the phone, when the phone has it, for categories, unread SMS and questions. */
+    val onDeviceAi: Boolean = true,
+    /** Send names of merchants nothing on the phone could place to a cloud model. Off unless the user turns it on. */
+    val cloudAi: Boolean = false,
+    val cloudApiKey: String = "",
+    /** Tell the user after a purchase when another card would have paid more. */
+    val missedNudge: Boolean = true,
 ) {
     companion object {
         val DEFAULT_PAY_WITH = listOf(
@@ -40,6 +47,10 @@ class UiPrefs @Inject constructor(private val store: DataStore<Preferences>) {
         val postPurchase = booleanPreferencesKey("ui_post_purchase_note")
         val tileOffered = booleanPreferencesKey("ui_tile_offered")
         val seenBest = stringPreferencesKey("ui_seen_best")
+        val onDeviceAi = booleanPreferencesKey("ai_on_device")
+        val cloudAi = booleanPreferencesKey("ai_cloud")
+        val cloudKey = stringPreferencesKey("ai_cloud_key")
+        val missedNudge = booleanPreferencesKey("ai_missed_nudge")
     }
 
     val prefs: Flow<UiPrefsState> = store.data.map { p ->
@@ -50,6 +61,10 @@ class UiPrefs @Inject constructor(private val store: DataStore<Preferences>) {
             postPurchaseNote = p[K.postPurchase] ?: true,
             tileOffered = p[K.tileOffered] ?: false,
             seenBest = p[K.seenBest]?.let(::decodeSeen) ?: emptyMap(),
+            onDeviceAi = p[K.onDeviceAi] ?: true,
+            cloudAi = p[K.cloudAi] ?: false,
+            cloudApiKey = p[K.cloudKey] ?: "",
+            missedNudge = p[K.missedNudge] ?: true,
         )
     }
 
@@ -59,6 +74,10 @@ class UiPrefs @Inject constructor(private val store: DataStore<Preferences>) {
     suspend fun setReduceMotion(v: Boolean) = store.edit { it[K.reduceMotion] = v }
     suspend fun setPayWith(v: List<Category>) = store.edit { it[K.payWith] = v.joinToString(",") { c -> c.name } }
     suspend fun setPostPurchaseNote(v: Boolean) = store.edit { it[K.postPurchase] = v }
+    suspend fun setOnDeviceAi(v: Boolean) = store.edit { it[K.onDeviceAi] = v }
+    suspend fun setCloudAi(v: Boolean) = store.edit { it[K.cloudAi] = v }
+    suspend fun setCloudApiKey(v: String) = store.edit { it[K.cloudKey] = v.trim() }
+    suspend fun setMissedNudge(v: Boolean) = store.edit { it[K.missedNudge] = v }
     suspend fun setTileOffered() = store.edit { it[K.tileOffered] = true }
 
     suspend fun markSeen(category: Category, cardId: Long) = store.edit {

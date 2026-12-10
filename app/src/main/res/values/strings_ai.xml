@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask">Ask</string>
+    <string name="ask_title">Which card?</string>
+    <string name="ask_hint">e.g. which card for noon 250</string>
+    <string name="ask_button">Ask</string>
+    <string name="ask_examples_title">Try</string>
+    <string name="ask_example_1">Talabat 80</string>
+    <string name="ask_example_2">Which card for Carrefour 400?</string>
+    <string name="ask_example_3">ENOC fuel 150</string>
+    <string name="ask_ranked">All your cards for this</string>
+    <string name="ai_status_ready">On-device AI (Gemini Nano) is on. Nothing leaves the phone.</string>
+    <string name="ai_status_downloading">Gemini Nano is downloading in the background. The built-in learner works meanwhile.</string>
+    <string name="ai_status_missing">This phone has no Gemini Nano, so the app uses its own learner, which improves with each correction.</string>
+    <string name="ai_status_off">On-device AI is off. The built-in learner still sorts merchants.</string>
+    <string name="ai_section">Smart features</string>
+    <string name="ai_on_device">On-device AI</string>
+    <string name="ai_on_device_caption">Uses Gemini Nano, when your phone has it, to sort new merchants, read bank SMS the templates miss and understand questions. Runs only while the app is open.</string>
+    <string name="ai_cloud">Cloud help for unknown merchants</string>
+    <string name="ai_cloud_caption">Sends only the names of merchants nothing on the phone could place to Google Gemini, once each. No amounts, cards or SMS. Needs your free Gemini API key.</string>
+    <string name="ai_cloud_key">Gemini API key</string>
+    <string name="ai_save_key">Save key</string>
+    <string name="ai_cloud_get_key">Get a free key at aistudio.google.com/apikey</string>
+    <string name="ai_missed_nudge">Tell me when another card would have paid more</string>
+    <string name="ai_run_now">Sort uncategorised merchants now</string>
+    <string name="ai_done">Done</string>
+    <string name="suggested_categories">Suggested</string>
+    <string name="forecast_title">This month\'s forecast</string>
+    <string name="forecast_line">%1$s expected, %2$s spent so far</string>
+    <string name="forecast_basis_none">Based on this month\'s pace only. It gets better each month.</string>
+    <string name="forecast_basis">Based on %1$d months of your spending.</string>
+    <string name="forecast_bills_due">Bills still due</string>
+    <string name="forecast_bill">%1$s, about %2$s around the %3$s</string>
+    <string name="plan_routes">Where to put each category</string>
+    <string name="expected_rest_of_month">Expected for the rest of the month</string>
+</resources>

@@ -112,6 +112,12 @@ import com.nikhil914.cashback.engine.model.RuleVersion
 import com.nikhil914.cashback.parser.Amounts
 import java.math.BigDecimal
 import java.time.LocalDate
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.nikhil914.cashback.app.ui.design.CardPhotos
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 fun statusLabel(status: String): String = when (status) {
     CardStatus.VERIFIED -> "Verified"
@@ -535,10 +541,12 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
     val selectedCatalog = catalog.cards.firstOrNull { it.id == catalogId }
     val rule = selectedCatalog?.ruleFor(LocalDate.now().toString())
     val shownColour = if (colour != 0) colour else presetColour(catalogId, id)
+    val context = LocalContext.current
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
         ScreenTitle(stringResource(if (id == 0L) R.string.add_card else R.string.edit_card))
         CardChip(entity.copy(nickname = nickname.ifBlank { bank }, last4 = last4.ifBlank { null }, catalogCardId = catalogId, colour = shownColour).chip(), ChipSize.LARGE, Modifier.fillMaxWidth())
+        CardPhotoSection(id)
         SectionHeader(stringResource(R.string.colour))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             CARD_COLOURS.forEach { argb ->
@@ -620,6 +628,7 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
             })
             if (id != 0L) SecondaryButton(stringResource(R.string.delete), {
                 vm.deleteCard(entity)
+                CardPhotos.delete(context, id)
                 nav.popBackStack(Routes.CARDS, inclusive = false)
             })
         }
@@ -692,5 +701,32 @@ fun ConfirmRulesScreen(nav: NavHostController, id: String, vm: AppViewModel = hi
                 }
             })
         }
+    }
+}
+
+@Composable
+private fun CardPhotoSection(id: Long) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val version by CardPhotos.version.collectAsStateWithLifecycle()
+    val hasPhoto = remember(id, version) { CardPhotos.has(context, id) }
+    var failed by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { failed = !CardPhotos.save(context, id, uri) }
+    }
+    SectionHeader(stringResource(R.string.card_photo))
+    if (id == 0L) {
+        Text(stringResource(R.string.card_photo_save_first), style = CbType.caption, color = Cb.colors.textSecondary)
+        return
+    }
+    Text(stringResource(R.string.card_photo_hint), style = CbType.caption, color = Cb.colors.textSecondary)
+    if (failed) Text(stringResource(R.string.card_photo_failed), style = CbType.caption, color = Cb.colors.risk)
+    ButtonRow {
+        SecondaryButton(
+            stringResource(if (hasPhoto) R.string.card_photo_change else R.string.card_photo_choose),
+            { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            Modifier.weight(1f),
+        )
+        if (hasPhoto) SecondaryButton(stringResource(R.string.card_photo_remove), { CardPhotos.delete(context, id) }, Modifier.weight(1f))
     }
 }

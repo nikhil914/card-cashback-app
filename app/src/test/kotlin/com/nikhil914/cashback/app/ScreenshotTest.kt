@@ -1,5 +1,6 @@
 package com.nikhil914.cashback.app
 
+import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -19,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h3600dp-xhdpi")
+@Config(sdk = [34], qualifiers = "w411dp-h3600dp-xhdpi", application = Application::class)
 class ScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

@@ -3,7 +3,7 @@
 Personal Android app that maximizes cashback across UAE credit cards.
 
 - Recommends which card to use for each purchase, based on rates, caps and minimum spend.
-- Tracks cashback earned and cap left per card, per statement cycle.
+- Tracks cashback earned and cap left per card, per calendar month.
 - Reads bank SMS and app notifications to add spend automatically.
 - Tracks bills, payments and statement dates.
 - Finds offers in promotional SMS.

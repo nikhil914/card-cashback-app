@@ -87,9 +87,9 @@ Every feature must still work with manual entry if a permission is denied.
 
 ### 5.1 Card catalog (read-only reference data)
 
-Source: a scraped catalog of 167 UAE cards (kredit.ae), which the user keeps outside the app as `cards.json`. Each record has `slug`, `name`, `summary`, `reward_type` (`cashback|points|miles|other`), `min_salary_aed`, `joining_fee`, `annual_fee`, `cashback_rules` (`rate_pct`, `applies_to`, `detail`), `min_monthly_spend_aed`, `monthly_cap_aed`, and lists of `{label, value, detail}` for `rewards`, `welcome_offer`, `benefits`, `fees` and `eligibility`, plus `faq` and `status` (`unverified|verified|conflict`).
+Source: **only** the scraped kredit.ae catalog, checked against each bank's own page or T&C (bank values win on conflict). Do not use any other dataset. The catalog has 167 UAE cards, kept outside the app as `cards.json`. Each record has `slug`, `name`, `summary`, `reward_type` (`cashback|points|miles|other`), `min_salary_aed`, `joining_fee`, `annual_fee`, `cashback_rules` (`rate_pct`, `applies_to`, `detail`), `min_monthly_spend_aed`, `monthly_cap_aed`, and lists of `{label, value, detail}` for `rewards`, `welcome_offer`, `benefits`, `fees` and `eligibility`, plus `faq` and `status` (`unverified|verified|conflict`).
 
-Caps, tiers and minimum spends are often only in the `detail` text. So the app does not use `cards.json` directly for calculations. It uses a **normalised rules file, `catalog.json`**, in the schema below. Bundle a `catalog.json` in `assets/`. Optionally download a newer one from a user-configured URL (settings field; default empty). Keep the raw `cards.json` text fields for the card browser screen.
+Caps, tiers and minimum spends are often only in the `detail` text. So the app does not use `cards.json` directly for calculations. It uses a **normalised rules file, `catalog.json`**, in the schema below. Bundle a `catalog.json` in `assets/`. The engine and the "which card" advice use only cards with `status = verified`. Unverified cards appear in the browser with an "Unverified" badge and are never used in calculations until verified. Optionally download a newer one from a user-configured URL (settings field; default empty). Keep the raw `cards.json` text fields for the card browser screen.
 
 Build a small `tools/normalise.py` script (outside the app) that converts `cards.json` into `catalog.json` for cashback cards. It fills what it can by regex from the `detail` text, and writes everything it cannot parse into a `needs_review` list. Hand-check the user's own cards first.
 
@@ -121,7 +121,7 @@ Build a small `tools/normalise.py` script (outside the app) that converts `cards
 @Serializable data class RuleVersion(
   val effectiveFrom: String,      // ISO date
   val effectiveTo: String? = null,
-  val period: Period = Period.STATEMENT_CYCLE, // or CALENDAR_MONTH
+  val period: Period = Period.CALENDAR_MONTH, // the user's cards reset on the 1st; STATEMENT_CYCLE if a bank says so
   val minSpend: MinSpend? = null,
   val tiers: List<Tier> = emptyList(), // empty = single tier using `rates`
   val rates: List<CategoryRate> = emptyList(),
@@ -202,7 +202,7 @@ Use the user's real samples (provided separately as `parse_sms.py` fixtures) as 
 
 ### 7.1 Period
 
-For each card, the cashback period is the statement cycle by default (from `statementDay`), or the calendar month if the rule version says so. Transactions dated on the statement date belong to the next cycle (Emirates Islamic rule; use it for all cards unless overridden).
+The cashback period is the **calendar month** (1st to last day, Asia/Dubai), because the user's cards reset cashback that way. Keep `STATEMENT_CYCLE` support in the engine for a card whose rule version says so, where transactions dated on the statement date belong to the next cycle. Bills and the statement-date alert still use each card's statement and due dates; only cashback uses the calendar month.
 
 ### 7.2 Earned cashback for one card and one period
 
@@ -230,7 +230,7 @@ Show: spend toward minimum (and "AED X more to unlock"), cashback earned (estima
 
 ### 7.5 Monthly plan (optimizer)
 
-Input: the expected spend per category for the period (default: the average of the last 3 periods, editable). For every subset of the user's cards (2^n, n ≤ 10), allocate each category to cards in descending rate order, spill to the next card when a cap is hit, drop subsets where any card in the subset misses its minimum spend, and pick the subset with the highest total cashback. Output plain sentences, such as "Dining and fuel on ADCB 365 until AED 1,000; groceries on Emirates Islamic; everything else on Wio to reach its minimum". Re-run mid-period with actual spend. The optimizer must never suggest spending more than the expected amount, only moving it between cards.
+Input: the expected spend per category for the period (default: the average of the last 3 periods, editable). For every subset of the user's cards (2^n, n ≤ 10), allocate each category to cards in descending rate order, spill to the next card when a cap is hit, drop subsets where any card in the subset misses its minimum spend, and pick the subset with the highest total cashback. For the calendar month, output plain sentences, such as "Dining and fuel on ADCB 365 until AED 1,000; groceries on Emirates Islamic; everything else on Wio to reach its minimum". Re-run mid-period with actual spend. The optimizer must never suggest spending more than the expected amount, only moving it between cards.
 
 ### 7.6 Engine tests (required)
 
@@ -273,7 +273,7 @@ UAE banks generally report the statement-date balance to the Al Etihad Credit Bu
 Every value the app learns from SMS can be entered or overridden by hand: credit limit, statement day, due day, amount to avoid interest, minimum due, current balance, payments, transactions, cashback posted and the chosen categories. A manual value wins until the next statement SMS for that card.
 
 ### 8.10 Alerts (each one can be turned off)
-Below the minimum 3 days before period end, with the gap. Cap reached on a card. "Rules changed" when a newer catalog changes a held card. A welcome-bonus deadline. An annual fee due soon, with waiver progress.
+Below the minimum 3 days before month end, with the gap. Cap reached on a card. "Rules changed" when a newer catalog changes a held card. A welcome-bonus deadline. An annual fee due soon, with waiver progress.
 
 ### 8.11 Widget (Glance)
 "Best card now" for 5 categories plus cashback left this period. Tap to open "Which card".

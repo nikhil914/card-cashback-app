@@ -5,7 +5,7 @@ December 2026.
 ## Approach
 
 - Personal sideloaded build, so the app reads the SMS inbox directly (`READ_SMS`, `RECEIVE_SMS`). Bank-app notifications are a second channel (needed for Al Hilal).
-- Card data comes from kredit.ae (167 cards, scraped from its sitemap) and is checked against each bank's own page or T&C. Where they differ, the bank wins. Scraped data is stored encrypted only.
+- Card data comes only from kredit.ae (167 cards, scraped from its sitemap) and is checked against each bank's own page or T&C. Where they differ, the bank wins. Scraped data is stored encrypted only.
 - Every reward rule is data with an effective date, because banks change rates often. ADCB 365 changed 5 of 7 category rates on 1 July 2026.
 - No server. Encrypted local database.
 
@@ -29,6 +29,8 @@ December 2026.
 | Al Hilal | Notification | No card number; dot as thousands separator |
 
 Foreign-currency amounts are converted to AED from the change in available limit, then corrected from the statement.
+
+- Cashback resets every calendar month for the user's cards.
 
 ## Features
 

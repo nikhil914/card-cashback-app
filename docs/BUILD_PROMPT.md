@@ -89,7 +89,7 @@ Every feature must still work with manual entry if a permission is denied.
 
 Source: **only** the scraped kredit.ae catalog, checked against each bank's own page or T&C (bank values win on conflict). Do not use any other dataset. The catalog has 167 UAE cards, kept outside the app as `cards.json`. Each record has `slug`, `name`, `summary`, `reward_type` (`cashback|points|miles|other`), `min_salary_aed`, `joining_fee`, `annual_fee`, `cashback_rules` (`rate_pct`, `applies_to`, `detail`), `min_monthly_spend_aed`, `monthly_cap_aed`, and lists of `{label, value, detail}` for `rewards`, `welcome_offer`, `benefits`, `fees` and `eligibility`, plus `faq` and `status` (`unverified|verified|conflict`).
 
-Caps, tiers and minimum spends are often only in the `detail` text. So the app does not use `cards.json` directly for calculations. It uses a **normalised rules file, `catalog.json`**, in the schema below. Bundle a `catalog.json` in `assets/`. The engine and the "which card" advice use only cards with `status = verified`. Unverified cards appear in the browser with an "Unverified" badge and are never used in calculations until verified. Optionally download a newer one from a user-configured URL (settings field; default empty). Keep the raw `cards.json` text fields for the card browser screen.
+Caps, tiers and minimum spends are often only in the `detail` text. So the app does not use `cards.json` directly for calculations. It uses a **normalised rules file, `catalog.json`**, in the schema below. Bundle a `catalog.json` in `assets/`. The file is provided separately (project files `catalog/catalog.json`); copy it into `app/src/main/assets/` at build time and add that path to `.gitignore`, because the repository is public. The engine and the "which card" advice use only cards with `status = verified`. Unverified cards appear in the browser with an "Unverified" badge and are never used in calculations until verified. Optionally download a newer one from a user-configured URL (settings field; default empty). Keep the raw `cards.json` text fields for the card browser screen.
 
 Build a small `tools/normalise.py` script (outside the app) that converts `cards.json` into `catalog.json` for cashback cards. It fills what it can by regex from the `detail` text, and writes everything it cannot parse into a `needs_review` list. Hand-check the user's own cards first.
 
@@ -129,17 +129,22 @@ Build a small `tools/normalise.py` script (outside the app) that converts `cards
   val capPctOfCreditLimit: Double? = null, // Wio: 1.0
   val onlyWithinCreditLimit: Boolean = false, // FAB, Emirates Islamic
   val chosenCategories: ChooseRule? = null, // Al Hilal: pick 2
+  val chosenCategoryCapAed: Double? = null,    // cap per chosen category
+  val chosenMatchers: Map<Category, Matcher> = emptyMap(),
+  val rateUnit: RateUnit = RateUnit.PERCENT_VALUE, // POINTS_PER_100_AED for miles/points cards
   val exclusions: List<Matcher> = emptyList()
 )
 
-@Serializable data class MinSpend(val amountAed: Double, val basis: SpendBasis /* TOTAL | ELIGIBLE */, val belowRatePct: Double = 0.0)
-@Serializable data class Tier(val minTotalSpendAed: Double, val rates: List<CategoryRate>, val overallCapAed: Double? = null)
+@Serializable data class MinSpend(val amountAed: Double, val basis: SpendBasis /* TOTAL | ELIGIBLE */, val belowRatePct: Double = 0.0,
+  val measuredIn: MeasuredIn = MeasuredIn.SAME_PERIOD /* or PREVIOUS_PERIOD (FAB) */)
+@Serializable data class Tier(val minTotalSpendAed: Double, val rates: List<CategoryRate> = emptyList(),
+  val chosenRatePct: Double? = null /* rate for the user's chosen categories in this tier */, val overallCapAed: Double? = null)
 @Serializable data class CategoryRate(val category: Category, val ratePct: Double, val capAed: Double? = null, val region: Region = Region.LOCAL, val matchers: List<Matcher> = emptyList())
 @Serializable data class Matcher(val mcc: List<Int> = emptyList(), val merchantRegex: String? = null)
 @Serializable data class ChooseRule(val count: Int, val options: List<Category>)
 ```
 
-`Category` enum: `DINING, GROCERY, FUEL, SALIK_TRANSPORT, STREAMING_AI, ONLINE, EWALLET, FASHION, ELECTRONICS, ENTERTAINMENT, TRAVEL_AIR, TRAVEL_HOTEL, EDUCATION, UTILITIES, TELECOM, GOVERNMENT, INSURANCE, RENT, CHARITY, AUTO, OTHER`. `Region` enum: `LOCAL, INTERNATIONAL, EU, ANY`.
+`Category` enum: `INTERNATIONAL` (non-AED, or AED outside the UAE; used for chosen-category cards), `DINING, GROCERY, FUEL, SALIK_TRANSPORT, STREAMING_AI, ONLINE, EWALLET, FASHION, ELECTRONICS, ENTERTAINMENT, TRAVEL_AIR, TRAVEL_HOTEL, EDUCATION, UTILITIES, TELECOM, GOVERNMENT, INSURANCE, RENT, CHARITY, AUTO, OTHER`. `Region` enum: `LOCAL, INTERNATIONAL, EU, ANY`.
 
 Worked example (must be in the bundled catalog and in tests). ADCB 365 Cashback from 2026-07-01: dining 6%, fuel and Salik 5%, streaming and AI apps 5%, groceries 3%, other 1%, international non-EU 1%, and utilities, telecom, government, education, insurance, transport, auto dealers, charity, rent and all EU spend 0.5%. Minimum AED 5,000 total spend, else 0% on everything. Overall cap AED 1,000. Bill payments, school fees and ADCB-channel payments are excluded.
 
@@ -158,6 +163,22 @@ Worked example (must be in the bundled catalog and in tests). ADCB 365 Cashback 
 Deduplicate SMS by `hash(sender + body + receivedAt rounded to minute)`.
 
 ---
+
+### 5.3 The user's cards
+
+The user holds these 7 cards. Onboarding should pre-select them. Status is the verification state in the provided `catalog.json`:
+
+| Card | Reward | Status |
+| --- | --- | --- |
+| FAB Cashback | Cashback | Verified |
+| ADCB 365 Cashback | Cashback | Verified |
+| ADCB Traveller | Cashback (10% flights and hotels, no FX fee) | Verified |
+| Al Hilal Cashback | Cashback, 2 chosen categories | Verified |
+| Emirates NBD Duo | Plus Points | Partial (rates verified; minimum spend and cap not yet) |
+| Emirates NBD noon One | noon Credits | Unverified |
+| RAKBANK Air Arabia Platinum | AirRewards (miles) | Unverified |
+
+Cards with `partial` or `unverified` status are tracked for spend and bills but excluded from cashback calculations and advice until the user confirms their rules. Add a "Confirm rules" action on the card page: the user checks each rate and cap against the bank's key facts statement, edits anything wrong, and taps Confirm, which sets `status = user_verified` (treated as verified).
 
 ## 6. Capture and parsing
 
@@ -296,7 +317,7 @@ App lock, catalog URL and "Check now", bank sender and package allowlists (edita
 
 ## 10. Build phases
 
-1. **Engine and parser (pure Kotlin).** The catalog schema, the bundled `catalog.json` with the user's cards plus the ADCB 365, Emirates Islamic Cashback Plus, FAB Cashback, HSBC Live+, Mashreq Cashback, Wio, Al Hilal Cashback and RAKBANK Titanium cards, `templates.json`, and all tests in 6.2 and 7.6.
+1. **Engine and parser (pure Kotlin).** The catalog schema and the provided `catalog.json`, `templates.json`, and all tests in 6.2 and 7.6.
 2. **Data layer and capture.** Encrypted Room, SMS receiver, inbox scan, notification listener, dedup, merchant categories, the debug wake-up log.
 3. **Core UI.** Onboarding, Home, Which card, Cards, Transactions, manual entry.
 4. **Bills and the statement-date alert.** Sections 8.7 to 8.9, and reminders.

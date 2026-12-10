@@ -43,6 +43,8 @@ jobs:
           mkdir -p app/src/main/assets
           age -d -i "$RUNNER_TEMP/age.key" catalog/catalog.json.age > app/src/main/assets/catalog.json
           rm "$RUNNER_TEMP/age.key"
+          cards=$(python3 -c "import json;print(len(json.load(open('app/src/main/assets/catalog.json'))['cards']))")
+          echo "::notice title=Catalog::Bundled catalog with $cards cards"
 
       - name: Test and build
         if: "!startsWith(github.ref, 'refs/tags/')"

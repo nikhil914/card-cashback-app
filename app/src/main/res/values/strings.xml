@@ -371,4 +371,11 @@
     <string name="note_title">%1$s on %2$s</string>
     <string name="note_cap_left_cat">%1$s cap left %2$s</string>
     <string name="note_cap_left">cap left %1$s</string>
+    <string name="card_photo">Card photo</string>
+    <string name="card_photo_hint">Use a photo of the front of your card. It stays on this phone, is not backed up, and is cropped to card shape.</string>
+    <string name="card_photo_save_first">Save the card first, then add a photo.</string>
+    <string name="card_photo_choose">Choose photo</string>
+    <string name="card_photo_change">Change photo</string>
+    <string name="card_photo_remove">Remove photo</string>
+    <string name="card_photo_failed">Could not read that photo. Try another one.</string>
 </resources>

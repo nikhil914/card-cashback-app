@@ -12,9 +12,19 @@ Sideloaded APK for personal use. All data stays on the device.
 
 ## Install
 
-Each build on GitHub Actions publishes `cashback-debug.apk` to the [Debug build](../../releases/tag/debug) pre-release.
-Open that page on the phone, download the APK and install it (allow installs from the browser when asked).
-Builds share one signing key, so a new build installs over the old one and keeps your data.
+Releases are on the [Releases](../../releases/latest) page as `cashback-vX.Y.Z.apk`, signed with the release key.
+Open the page on the phone, download the APK and install it (allow installs from the browser when asked).
+Releases share one key, so a new release installs over the old one and keeps your data.
+
+Each push to main also publishes `cashback-debug.apk` to the [Debug build](../../releases/tag/debug) pre-release.
+The debug build uses a different key, so it cannot be installed over a release build (or the other way round).
+To switch, make a backup in Settings, uninstall, install the other build and restore the backup.
+
+## Release
+
+Push a tag like `v1.0.0`. The Build workflow decrypts the signing key from `signing/release.tar.gz.age`
+with the `AGE_KEY` secret, builds `assembleRelease` and creates the GitHub release. Notes come from
+`docs/releases/<tag>.md` when that file exists.
 
 ## Build
 

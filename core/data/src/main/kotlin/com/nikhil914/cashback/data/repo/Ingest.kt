@@ -1,0 +1,269 @@
+package com.nikhil914.cashback.data.repo
+
+import androidx.room.withTransaction
+import com.nikhil914.cashback.data.db.AppDatabase
+import com.nikhil914.cashback.data.db.OfferEntity
+import com.nikhil914.cashback.data.db.PaymentEntity
+import com.nikhil914.cashback.data.db.RawMessageEntity
+import com.nikhil914.cashback.data.db.StatementEntity
+import com.nikhil914.cashback.data.db.TransactionEntity
+import com.nikhil914.cashback.data.db.UserCardEntity
+import com.nikhil914.cashback.engine.Fx
+import com.nikhil914.cashback.engine.Money
+import com.nikhil914.cashback.engine.Periods
+import com.nikhil914.cashback.engine.model.Category
+import com.nikhil914.cashback.parser.GenericExtractor
+import com.nikhil914.cashback.parser.Merchants
+import com.nikhil914.cashback.parser.MessageType
+import com.nikhil914.cashback.parser.OfferParser
+import com.nikhil914.cashback.parser.ParsedMessage
+import com.nikhil914.cashback.parser.SmsParser
+import com.nikhil914.cashback.parser.Templates
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.math.BigDecimal
+import java.security.MessageDigest
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
+
+enum class IngestResult { DUPLICATE, TRANSACTION, PAYMENT, STATEMENT, OFFER, REVIEW, IGNORED }
+
+/** Emits whenever captured data changes, so the widget and alerts can refresh without polling. */
+@Singleton
+class ChangeBus @Inject constructor() {
+    private val _changes = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val changes: SharedFlow<String> = _changes.asSharedFlow()
+    fun notify(what: String) {
+        _changes.tryEmit(what)
+    }
+}
+
+/**
+ * Turns one bank SMS or notification into transactions, payments, statements or offers.
+ * Safe to call more than once for the same message: duplicates are dropped by hash.
+ */
+@Singleton
+class Ingest @Inject constructor(
+    private val db: AppDatabase,
+    private val settings: SettingsRepository,
+    private val bus: ChangeBus,
+) {
+    private val lock = Mutex()
+    @Volatile private var parser: SmsParser? = null
+    @Volatile private var overrides: Map<String, Category>? = null
+
+    suspend fun reloadTemplates() {
+        val extra = db.misc().templates().mapNotNull { runCatching { Templates.decode("[${it.json}]").first() }.getOrNull() }
+        parser = SmsParser.bundled(extra)
+    }
+
+    suspend fun reloadOverrides() {
+        overrides = db.misc().overrides().associate { it.normalisedName to Category.valueOf(it.category) }
+    }
+
+    private suspend fun parser(): SmsParser = parser ?: run { reloadTemplates(); parser!! }
+    private suspend fun overrides(): Map<String, Category> = overrides ?: run { reloadOverrides(); overrides!! }
+
+    fun hash(sender: String, body: String, receivedAt: Long): String {
+        val minute = receivedAt / 60_000
+        val bytes = MessageDigest.getInstance("SHA-256").digest("$sender\u0000$body\u0000$minute".toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun ingest(
+        sender: String,
+        body: String,
+        receivedAt: Long,
+        fromNotification: Boolean,
+        notify: Boolean = true,
+    ): IngestResult = lock.withLock {
+        val h = hash(sender, body, receivedAt)
+        if (db.misc().rawExists(h) > 0) return IngestResult.DUPLICATE
+        val source = if (fromNotification) "NOTIFICATION" else "SMS"
+        val at = Instant.ofEpochMilli(receivedAt)
+        val parsed = parser().parse(body, at, fromNotification)
+        val result = db.withTransaction {
+            val r = when {
+                parsed != null -> store(parsed, h, source, sender)
+                isPromo(sender) -> storeOffer(sender, body, at)
+                else -> storeGeneric(sender, body, receivedAt, h, source)
+            }
+            val status = when (r) {
+                IngestResult.OFFER -> "OFFER"
+                IngestResult.REVIEW -> "REVIEW"
+                IngestResult.IGNORED -> "IGNORED"
+                else -> "PARSED"
+            }
+            db.misc().insertRaw(RawMessageEntity(0, h, sender, body, receivedAt, status, source))
+            r
+        }
+        if (notify && result != IngestResult.IGNORED) bus.notify(result.name)
+        result
+    }
+
+    suspend fun senderAllowlist(): Set<String> = settings.current().senderAllowlist
+
+    private suspend fun isPromo(sender: String): Boolean =
+        OfferParser.isPromoSender(sender, settings.current().senderAllowlist)
+
+    private suspend fun storeOffer(sender: String, body: String, at: Instant): IngestResult {
+        val o = OfferParser.parse(sender, body, at) ?: return IngestResult.IGNORED
+        if (db.offers().byKey(o.dedupKey) != null) return IngestResult.OFFER
+        val linked = o.cardOrBank?.let { bank -> db.cards().byBank(normaliseBank(bank)).firstOrNull()?.id }
+        db.offers().insert(
+            OfferEntity(
+                sender = sender, merchant = o.merchant, offerType = o.type.name, value = o.value?.toPlainString(),
+                cardOrBank = o.cardOrBank?.let(::normaliseBank), promoCode = o.promoCode,
+                minSpendFils = o.minSpendAed?.let(Money::toFils), startDate = Periods.localDate(at).toEpochDay(),
+                endDate = o.endDate?.toEpochDay(), rawText = body, linkedUserCardId = linked, dedupKey = o.dedupKey,
+            ),
+        )
+        return IngestResult.OFFER
+    }
+
+    private suspend fun storeGeneric(sender: String, body: String, receivedAt: Long, h: String, source: String): IngestResult {
+        val c = GenericExtractor.extract(body) ?: return IngestResult.IGNORED
+        if (c.looksLikePayment) return IngestResult.IGNORED
+        val card = c.last4?.let { l4 -> db.cards().all().firstOrNull { it.last4 == l4 } }
+        val n = c.merchant?.let(Merchants::normalise)
+        val amountAed = if (c.currency == "AED") c.amount else Fx.toAedEstimate(c.amount, c.currency) ?: c.amount
+        db.transactions().insert(
+            TransactionEntity(
+                userCardId = card?.id, amountFils = Money.toFils(amountAed), currency = c.currency,
+                originalAmount = c.amount.toPlainString(), amountAedSource = if (c.currency == "AED") "SMS" else "ESTIMATE",
+                merchantRaw = c.merchant, merchantName = n?.name,
+                category = n?.let { Merchants.categoryFor(it.name, overrides()).name } ?: Category.OTHER.name,
+                region = Merchants.region(c.currency, n?.countryCode).name, timestamp = receivedAt, source = source,
+                rawTextHash = h, type = if (c.looksLikeRefund) "REFUND" else "PURCHASE", confirmed = false, needsReview = true,
+                note = "From $sender",
+            ),
+        )
+        return IngestResult.REVIEW
+    }
+
+    private suspend fun store(p: ParsedMessage, h: String, source: String, sender: String): IngestResult {
+        val card = findOrCreateCard(p, sender)
+        return when (p.type) {
+            MessageType.PURCHASE, MessageType.AUTH_HOLD, MessageType.REFUND -> storeTransaction(p, card, h, source)
+            MessageType.PAYMENT -> {
+                if (card == null) return IngestResult.REVIEW
+                val amount = p.amount ?: return IngestResult.IGNORED
+                db.bills().insertPayment(
+                    PaymentEntity(userCardId = card.id, amountFils = Money.toFils(amount), date = p.timestamp.toEpochMilli(), channel = p.channel, source = "SMS"),
+                )
+                p.available?.let { updateAvailable(card, it, p.timestamp.toEpochMilli()) }
+                IngestResult.PAYMENT
+            }
+            MessageType.STATEMENT -> {
+                if (card == null) return IngestResult.REVIEW
+                val total = p.totalDue ?: return IngestResult.IGNORED
+                db.bills().insertStatement(
+                    StatementEntity(
+                        userCardId = card.id, statementDate = p.statementDate?.toEpochDay(), dueDate = p.dueDate?.toEpochDay(),
+                        totalDueFils = Money.toFils(total), minDueFils = p.minDue?.let(Money::toFils), source = source,
+                        createdAt = p.timestamp.toEpochMilli(),
+                    ),
+                )
+                // A statement message replaces manual bill values and fills in missing days.
+                db.cards().update(
+                    card.copy(
+                        statementDay = card.statementDay ?: p.statementDate?.dayOfMonth,
+                        dueDay = card.dueDay ?: p.dueDate?.dayOfMonth,
+                        manualAmountToPayFils = null, manualMinDueFils = null, manualDueDate = null, manualBalanceFils = null,
+                    ),
+                )
+                IngestResult.STATEMENT
+            }
+        }
+    }
+
+    private suspend fun storeTransaction(p: ParsedMessage, card: UserCardEntity?, h: String, source: String): IngestResult {
+        val amount = p.amount ?: return IngestResult.IGNORED
+        val at = p.timestamp.toEpochMilli()
+        var amountAed = amount
+        var amountSource = "SMS"
+        if (p.currency != "AED") {
+            val prev = card?.availableFils?.let(Money::fromFils)
+            val delta = if (prev != null && p.available != null) prev - p.available!! else null
+            val estimate = Fx.toAedEstimate(amount, p.currency)
+            val plausible = delta != null && delta.signum() > 0 &&
+                (estimate == null || (delta >= estimate.multiply(BigDecimal("0.7")) && delta <= estimate.multiply(BigDecimal("1.3"))))
+            when {
+                plausible -> { amountAed = delta!!; amountSource = "LIMIT_DELTA" }
+                estimate != null -> { amountAed = estimate; amountSource = "ESTIMATE" }
+                else -> { amountSource = "ESTIMATE" }
+            }
+        } else if (card != null && p.available != null && card.availableFils != null && p.type == MessageType.PURCHASE) {
+            detectPayment(card, amountAed, p.available!!, at)
+        }
+        val n = p.merchant?.let(Merchants::normalise)
+        val category = n?.let { Merchants.categoryFor(it.name, overrides()) } ?: Category.OTHER
+        db.transactions().insert(
+            TransactionEntity(
+                userCardId = card?.id, amountFils = Money.toFils(if (p.type == MessageType.REFUND) amountAed.negate() else amountAed),
+                currency = p.currency, originalAmount = amount.toPlainString(), amountAedSource = amountSource,
+                merchantRaw = p.merchant, merchantName = n?.name, category = category.name,
+                region = Merchants.region(p.currency, n?.countryCode).name, timestamp = at, source = source, rawTextHash = h,
+                type = p.type.name, confirmed = card != null, needsReview = card == null,
+            ),
+        )
+        p.available?.let { if (card != null) updateAvailable(card, it, at) }
+        return if (card == null) IngestResult.REVIEW else IngestResult.TRANSACTION
+    }
+
+    /** A higher available limit than the purchase explains means a payment we were not told about. */
+    private suspend fun detectPayment(card: UserCardEntity, purchase: BigDecimal, available: BigDecimal, at: Long) {
+        val prev = Money.fromFils(card.availableFils ?: return)
+        val gap = available - (prev - purchase)
+        if (gap >= BigDecimal(10)) {
+            db.bills().insertPayment(
+                PaymentEntity(userCardId = card.id, amountFils = Money.toFils(gap), date = at, channel = "limit rise", source = "LIMIT_DELTA", confirmed = false),
+            )
+        }
+    }
+
+    private suspend fun updateAvailable(card: UserCardEntity, available: BigDecimal, at: Long) {
+        val fresh = db.cards().byId(card.id) ?: return
+        if (fresh.availableAt != null && fresh.availableAt > at) return
+        db.cards().update(fresh.copy(availableFils = Money.toFils(available), availableAt = at))
+    }
+
+    private suspend fun findOrCreateCard(p: ParsedMessage, sender: String): UserCardEntity? {
+        val bank = normaliseBank(p.bank)
+        val last4 = p.last4
+        if (last4 != null) {
+            db.cards().byBankLast4(bank, last4)?.let { return it }
+            val id = db.cards().insert(
+                UserCardEntity(bank = bank, nickname = "$bank ••$last4", last4 = last4, detectedFromSms = true, isActive = true),
+            )
+            return db.cards().byId(id)
+        }
+        val atBank = db.cards().byBank(bank)
+        atBank.firstOrNull { it.notificationPackage == sender }?.let { return it }
+        if (atBank.isEmpty()) {
+            val id = db.cards().insert(
+                UserCardEntity(
+                    bank = bank, nickname = bank, detectedFromSms = true,
+                    notificationPackage = sender.takeIf { p.fromNotification },
+                ),
+            )
+            return db.cards().byId(id)
+        }
+        return atBank.singleOrNull()
+    }
+
+    companion object {
+        fun normaliseBank(raw: String): String = when (raw.uppercase().replace(" ", "")) {
+            "ENBD", "EMIRATESNBD" -> "Emirates NBD"
+            "RAKBANK", "RAK" -> "RAKBANK"
+            "ALHILAL", "ALHILALBANK", "AHB" -> "Al Hilal"
+            "FAB" -> "FAB"
+            "ADCB" -> "ADCB"
+            else -> raw
+        }
+    }
+}

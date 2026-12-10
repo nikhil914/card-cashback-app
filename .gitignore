@@ -8,6 +8,7 @@ captures/
 .kotlin/
 __pycache__/
 *.apk
+*.jks
 *.aab
 # private data, copied in at build time
 app/src/main/assets/catalog.json

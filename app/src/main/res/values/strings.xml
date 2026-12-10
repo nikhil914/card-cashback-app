@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cashback</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_which">Which card</string>
+    <string name="tab_transactions">Spend</string>
+    <string name="tab_bills">Bills</string>
+    <string name="tab_more">More</string>
+    <string name="locked">Locked</string>
+    <string name="unlock">Unlock</string>
+    <string name="unlock_title">Unlock Cashback</string>
+    <string name="cancel">Cancel</string>
+    <string name="widget_name">Best card now</string>
+    <string name="widget_description">Best card per category and cashback left this month</string>
+</resources>

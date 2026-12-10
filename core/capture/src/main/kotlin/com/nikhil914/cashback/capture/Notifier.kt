@@ -5,7 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -32,20 +34,35 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
 
     fun alreadySent(key: String): Boolean = sent.contains(key)
 
+    private data class Style(val colour: Int, val action: Int, val link: String)
+
+    /** Small icon tint by meaning and one specific action per kind of alert. */
+    private fun styleFor(channel: String): Style = when (channel) {
+        "bills" -> Style(0xFFB91C1C.toInt(), R.string.action_mark_paid, "cashback://bills")
+        "statement" -> Style(0xFF92400E.toInt(), R.string.action_open_bills, "cashback://bills")
+        "spend" -> Style(0xFF92400E.toInt(), R.string.action_open_plan, "cashback://plan")
+        "offers" -> Style(0xFF6D28D9.toInt(), R.string.action_see_offer, "cashback://offers")
+        else -> Style(0xFF1D4ED8.toInt(), R.string.action_open_cards, "cashback://cards")
+    }
+
     /** Shows the alert once per key. */
     fun show(alert: Alert) {
         if (alreadySent(alert.key)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-        val pi = launch?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+        val style = styleFor(alert.channel)
+        val open = Intent(Intent.ACTION_VIEW, Uri.parse(style.link)).setPackage(context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(context, alert.key.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, alert.channel)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_alert)
+            .setColor(style.colour)
             .setContentTitle(alert.title)
             .setContentText(alert.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text))
             .setContentIntent(pi)
+            .addAction(0, context.getString(style.action), pi)
             .setAutoCancel(true)
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(alert.key.hashCode(), n) }

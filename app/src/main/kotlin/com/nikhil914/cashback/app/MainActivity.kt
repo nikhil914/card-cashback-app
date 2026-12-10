@@ -1,5 +1,7 @@
 package com.nikhil914.cashback.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -11,9 +13,10 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,7 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.unit.dp
+import com.nikhil914.cashback.app.prefs.UiPrefs
+import com.nikhil914.cashback.app.prefs.UiPrefsState
 import com.nikhil914.cashback.app.ui.CashbackTheme
+import com.nikhil914.cashback.app.ui.design.Cb
+import com.nikhil914.cashback.app.ui.design.CbType
+import com.nikhil914.cashback.app.ui.design.PrimaryButton
 import com.nikhil914.cashback.capture.InboxScanner
 import com.nikhil914.cashback.data.repo.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -34,32 +43,44 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var scanner: InboxScanner
+    @Inject lateinit var uiPrefs: UiPrefs
 
     private var unlocked by mutableStateOf(false)
     private var lastUnlock = 0L
+    private var link by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        link = linkFrom(intent)
         setContent {
-            CashbackTheme {
-                Surface(Modifier.fillMaxSize()) {
+            val ui by uiPrefs.prefs.collectAsState(initial = UiPrefsState())
+            CashbackTheme(mode = ui.theme, reduceMotion = ui.reduceMotion) {
+                Surface(Modifier.fillMaxSize(), color = Cb.colors.background) {
                     if (unlocked) {
-                        AppRoot()
+                        AppRoot(link = link, onLinkHandled = { link = null })
                     } else {
                         Column(
                             Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(getString(R.string.locked))
-                            Button(onClick = { authenticate() }) { Text(getString(R.string.unlock)) }
+                            Text(getString(R.string.locked), style = CbType.title, color = Cb.colors.textPrimary, modifier = Modifier.padding(bottom = 16.dp))
+                            PrimaryButton(getString(R.string.unlock), { authenticate() })
                         }
                     }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        linkFrom(intent)?.let { link = it }
+    }
+
+    private fun linkFrom(intent: Intent?): Uri? = intent?.data?.takeIf { it.scheme == "cashback" }
 
     override fun onResume() {
         super.onResume()

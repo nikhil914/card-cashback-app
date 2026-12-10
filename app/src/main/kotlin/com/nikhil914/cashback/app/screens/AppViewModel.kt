@@ -2,6 +2,8 @@ package com.nikhil914.cashback.app.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nikhil914.cashback.app.prefs.UiPrefs
+import com.nikhil914.cashback.app.prefs.UiPrefsState
 import com.nikhil914.cashback.capture.InboxScanner
 import com.nikhil914.cashback.capture.ScanProgress
 import com.nikhil914.cashback.data.db.AppDatabase
@@ -54,7 +56,13 @@ class AppViewModel @Inject constructor(
     private val wakeLog: WakeLog,
     private val bus: ChangeBus,
     private val backup: BackupManager,
+    private val uiPrefsRepo: UiPrefs,
 ) : ViewModel() {
+
+    val ui: StateFlow<UiPrefsState> = uiPrefsRepo.prefs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiPrefsState())
+
+    fun setUi(block: suspend UiPrefs.() -> Unit) = launch { uiPrefsRepo.block() }
 
     val snapshot: StateFlow<PortfolioSnapshot?> = portfolio.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -110,7 +118,15 @@ class AppViewModel @Inject constructor(
         bus.notify("TXN")
     }
 
-    fun deleteTransaction(t: TransactionEntity) = launch { db.transactions().delete(t) }
+    fun deleteTransaction(t: TransactionEntity) = launch {
+        db.transactions().delete(t)
+        bus.notify("TXN")
+    }
+
+    fun confirmTransaction(t: TransactionEntity) = launch {
+        db.transactions().update(t.copy(confirmed = true, needsReview = false))
+        bus.notify("TXN")
+    }
 
     /** Applies a category to every past and future transaction at this merchant. */
     fun fixCategory(merchantName: String, category: Category) = launch {
@@ -128,6 +144,7 @@ class AppViewModel @Inject constructor(
 
     fun addPayment(cardId: Long, amount: BigDecimal, at: Long = System.currentTimeMillis()) = launch {
         db.bills().insertPayment(PaymentEntity(userCardId = cardId, amountFils = Money.toFils(amount), date = at, source = "MANUAL"))
+        bus.notify("PAYMENT")
     }
 
     fun confirmPayment(p: PaymentEntity, keep: Boolean) = launch {

@@ -3,6 +3,7 @@ package com.nikhil914.cashback.app
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.nikhil914.cashback.app.notify.PostPurchaseNotifier
 import com.nikhil914.cashback.app.widget.WidgetUpdater
 import com.nikhil914.cashback.capture.Notifier
 import com.nikhil914.cashback.capture.Scheduler
@@ -20,6 +21,7 @@ class CashbackApp : Application(), Configuration.Provider {
     @Inject lateinit var catalog: CatalogRepository
     @Inject lateinit var notifier: Notifier
     @Inject lateinit var widgetUpdater: WidgetUpdater
+    @Inject lateinit var postPurchase: PostPurchaseNotifier
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -30,7 +32,9 @@ class CashbackApp : Application(), Configuration.Provider {
         super.onCreate()
         notifier.createChannels()
         appScope.launch { catalog.load() }
+        postPurchase.createChannel()
         widgetUpdater.start(appScope)
+        postPurchase.start(appScope)
         Scheduler.ensureDaily(this)
     }
 }

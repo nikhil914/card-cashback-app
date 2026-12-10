@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import com.nikhil914.cashback.data.db.AppDatabase
 import com.nikhil914.cashback.data.repo.CatalogRepository
 import com.nikhil914.cashback.data.repo.CatalogUpdate
+import com.nikhil914.cashback.data.repo.ChangeBus
 import com.nikhil914.cashback.data.repo.Portfolio
 import com.nikhil914.cashback.data.repo.SettingsRepository
 import com.nikhil914.cashback.data.repo.WakeLog
@@ -40,6 +41,7 @@ class DailyWorker @AssistedInject constructor(
     private val catalog: CatalogRepository,
     private val wakeLog: WakeLog,
     private val notifier: Notifier,
+    private val bus: ChangeBus,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -66,6 +68,7 @@ class DailyWorker @AssistedInject constructor(
             }
         }
         Scheduler.scheduleReminders(applicationContext)
+        bus.notify("DAILY")
         wakeLog.record("WORKER", notes.joinToString(", "), started)
         return Result.success()
     }

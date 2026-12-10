@@ -52,21 +52,12 @@ jobs:
           set -o pipefail
           ./gradlew --build-cache :core:engine:test :core:parser:test :app:assembleDebug 2>&1 | tee build.log
 
-      - name: Build signed release
+      - name: Build release
         if: startsWith(github.ref, 'refs/tags/')
-        env:
-          AGE_KEY: ${{ secrets.AGE_KEY }}
         run: |
           set -o pipefail
-          printf '%s\n' "$AGE_KEY" > "$RUNNER_TEMP/age.key"
-          age -d -i "$RUNNER_TEMP/age.key" signing/release.tar.gz.age | tar xz -C "$RUNNER_TEMP"
-          rm "$RUNNER_TEMP/age.key"
-          mv "$RUNNER_TEMP/release.jks" app/release.jks
-          set -a; . "$RUNNER_TEMP/signing.env"; set +a
-          rm "$RUNNER_TEMP/signing.env"
           export VERSION_NAME="${GITHUB_REF_NAME#v}"
           ./gradlew --build-cache :core:engine:test :core:parser:test :app:assembleRelease 2>&1 | tee build.log
-          rm app/release.jks
 
       - name: Publish release
         if: success() && startsWith(github.ref, 'refs/tags/')

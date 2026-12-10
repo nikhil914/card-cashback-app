@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_which"
+        android:shortcutId="which"
+        android:shortcutLongLabel="@string/shortcut_which_long"
+        android:shortcutShortLabel="@string/shortcut_which">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cashback://which"
+            android:targetClass="com.nikhil914.cashback.app.MainActivity"
+            android:targetPackage="com.nikhil914.cashback" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="add"
+        android:shortcutLongLabel="@string/shortcut_add_long"
+        android:shortcutShortLabel="@string/shortcut_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cashback://add"
+            android:targetClass="com.nikhil914.cashback.app.MainActivity"
+            android:targetPackage="com.nikhil914.cashback" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_bills"
+        android:shortcutId="bills"
+        android:shortcutLongLabel="@string/shortcut_bills_long"
+        android:shortcutShortLabel="@string/shortcut_bills">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cashback://bills"
+            android:targetClass="com.nikhil914.cashback.app.MainActivity"
+            android:targetPackage="com.nikhil914.cashback" />
+    </shortcut>
+</shortcuts>

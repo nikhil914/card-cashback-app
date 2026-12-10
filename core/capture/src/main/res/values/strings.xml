@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="capture_listener_label">Bank app alerts</string>
+    <string name="action_mark_paid">Mark paid</string>
+    <string name="action_open_bills">Open bills</string>
+    <string name="action_open_plan">Open plan</string>
+    <string name="action_see_offer">See offer</string>
+    <string name="action_open_cards">Open cards</string>
 </resources>

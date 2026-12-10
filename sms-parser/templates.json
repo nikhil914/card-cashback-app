@@ -1,0 +1,75 @@
+[
+ {
+  "bank": "FAB",
+  "type": "purchase",
+  "pattern": "Credit Card Purchase\\s+Card No X+(?P<last4>\\d{4})\\s+(?P<currency>[A-Z]{3}) (?P<amount>[\\d,]+(?:\\.\\d+)?)\\s+(?P<merchant>.+?)\\s+(?P<date>\\d{2}/\\d{2}/\\d{2}) (?P<time>\\d{2}:\\d{2})\\s+Avl Bal AED (?P<available>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": "dd/MM/yy"
+ },
+ {
+  "bank": "FAB",
+  "type": "statement",
+  "pattern": "statement of the card ending with (?P<last4>\\d{4}) dated (?P<statement_date>\\d{2}[A-Za-z]{3}\\d{2}).*?total amount due is AED (?P<total_due>[\\d,]+(?:\\.\\d+)?)\\. Minimum due is AED (?P<min_due>[\\d,]+(?:\\.\\d+)?)\\. Due date is (?P<due_date>\\d{2}[A-Za-z]{3}\\d{2})",
+  "date_format": "ddMMMyy"
+ },
+ {
+  "bank": "ADCB",
+  "type": "purchase",
+  "pattern": "Credit Card X+(?P<last4>\\d{4}) was used for (?P<currency>[A-Z]{3}) ?(?P<amount>[\\d,]+(?:\\.\\d+)?) on (?P<date>\\d{2}/\\d{2}/\\d{4}) (?P<time>\\d{2}:\\d{2}:\\d{2}) at (?P<merchant>.+?)\\. Available limit\\s+AED ?(?P<available>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": "dd/MM/yyyy"
+ },
+ {
+  "bank": "ADCB",
+  "type": "payment",
+  "pattern": "Your payment of AED ?(?P<amount>[\\d,]+(?:\\.\\d+)?) on (?P<channel>.+?) on (?P<date>[A-Z][a-z]{2} \\d{1,2} \\d{4}) (?P<time>\\d{2}:\\d{2}) against Credit Card\\s+no\\. X+(?P<last4>\\d{4})",
+  "date_format": "MMM d yyyy"
+ },
+ {
+  "bank": "ADCB",
+  "type": "statement",
+  "pattern": "Cr\\.Card X+(?P<last4>\\d{4}) Billing alert: Total due to avoid fin\\. charges: AED ?(?P<total_due>[\\d,]+(?:\\.\\d+)?)\\. Due date (?P<due_date>[A-Z][a-z]{2} \\d{1,2} \\d{4}); Pay min\\. AED ?(?P<min_due>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": "MMM d yyyy"
+ },
+ {
+  "bank": "ENBD",
+  "type": "payment",
+  "pattern": "Payment of AED (?P<amount>[\\d,]+(?:\\.\\d+)?) towards your Credit Card ending (?P<last4>\\d{4}) on (?P<date>\\d{2}/\\d{2}/\\d{4}) was received through (?P<channel>.+?)\\. Your available limit is AED (?P<available>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": "dd/MM/yyyy"
+ },
+ {
+  "bank": "ENBD",
+  "type": "purchase",
+  "pattern": "(?:Purchase|Payment) of (?P<currency>[A-Z]{3}) (?P<amount>[\\d,]+(?:\\.\\d+)?) (?:with|to (?P<merchant2>.+?) with) Credit Card ending (?P<last4>\\d{4})(?: at (?P<merchant>.+?))?\\. Avl Cr\\. Limit is AED (?P<available>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": null
+ },
+ {
+  "bank": "ENBD",
+  "type": "statement",
+  "pattern": "Mini Stmt for Card ending (?P<last4>\\d{4}): Statement date (?P<statement_date>\\d{2}/\\d{2}/\\d{2})\\. Total Amt Due AED (?P<total_due>[\\d,]+(?:\\.\\d+)?), Due Date (?P<due_date>\\d{2}/\\d{2}/\\d{2})\\. Min Amt Due AED (?P<min_due>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": "dd/MM/yy"
+ },
+ {
+  "bank": "RAKBANK",
+  "type": "purchase",
+  "pattern": "You spent (?P<currency>[A-Z]{3}) (?P<amount>[\\d,]+(?:\\.\\d+)?) at (?P<merchant>.+?) on your Credit Card\\s+\\d+\\*+(?P<last4>\\d{4}) on (?P<date>\\d{2}/\\d{2})\\. Combined Available Balance: AED (?P<available>[\\d,]+(?:\\.\\d+)?)",
+  "date_format": "dd/MM (year from SMS timestamp)"
+ },
+ {
+  "bank": "RAKBANK",
+  "type": "payment",
+  "pattern": "payment of AED (?P<amount>[\\d,]+(?:\\.\\d+)?) towards your RAKBANK Card number \\d+x+(?P<last4>\\d{4}) on (?P<date>\\d{2}/\\d{2}/\\d{4})",
+  "date_format": "dd/MM/yyyy"
+ },
+ {
+  "bank": "RAKBANK",
+  "type": "statement",
+  "pattern": "statement for card ending \\d+X+(?P<last4>\\d{4}) is ready\\. Total amount due is AED (?P<total_due>[\\d,]+(?:\\.\\d+)?)\\. Minimum amount due is AED (?P<min_due>[\\d,]+(?:\\.\\d+)?) \\(by (?P<due_date>\\d{2}/\\d{2}/\\d{4})\\)",
+  "date_format": "dd/MM/yyyy"
+ },
+ {
+  "bank": "Al Hilal",
+  "type": "purchase",
+  "channel": "notification",
+  "pattern": "Purchase of (?P<amount>[\\d.,]+) (?P<currency>[A-Z]{3}) at (?P<merchant>.+?)(?: on (?P<date>\\d{2}-\\d{2}-\\d{4}), (?P<time>\\d{2}:\\d{2}(?::\\d{2})?)|\\s*(?:\\.\\.\\.|\u2026)?\\s*$)",
+  "date_format": "dd-MM-yyyy (missing if truncated: use notification post time)"
+ }
+]

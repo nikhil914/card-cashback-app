@@ -2,41 +2,59 @@ package com.nikhil914.cashback.app.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.nikhil914.cashback.app.R
 import com.nikhil914.cashback.app.Routes
-import com.nikhil914.cashback.app.ui.AmountField
-import com.nikhil914.cashback.app.ui.InfoCard
-import com.nikhil914.cashback.app.ui.SectionTitle
-import com.nikhil914.cashback.app.ui.aed
-import com.nikhil914.cashback.app.ui.aedShort
-import com.nikhil914.cashback.app.ui.fmt
+import com.nikhil914.cashback.app.ui.design.AmountInput
+import com.nikhil914.cashback.app.ui.design.AttentionRow
+import com.nikhil914.cashback.app.ui.design.BillCard
+import com.nikhil914.cashback.app.ui.design.ButtonRow
+import com.nikhil914.cashback.app.ui.design.Cb
+import com.nikhil914.cashback.app.ui.design.CbCard
+import com.nikhil914.cashback.app.ui.design.CbSheet
+import com.nikhil914.cashback.app.ui.design.CbType
+import com.nikhil914.cashback.app.ui.design.EmptyState
+import com.nikhil914.cashback.app.ui.design.LocalConfirm
+import com.nikhil914.cashback.app.ui.design.Meaning
+import com.nikhil914.cashback.app.ui.design.MoneyMode
+import com.nikhil914.cashback.app.ui.design.MoneyText
+import com.nikhil914.cashback.app.ui.design.PrimaryButton
+import com.nikhil914.cashback.app.ui.design.ScreenTitle
+import com.nikhil914.cashback.app.ui.design.SecondaryButton
+import com.nikhil914.cashback.app.ui.design.SectionHeader
+import com.nikhil914.cashback.app.ui.design.SkeletonRow
+import com.nikhil914.cashback.app.ui.design.Space
+import com.nikhil914.cashback.app.ui.design.UtilisationGauge
+import com.nikhil914.cashback.app.ui.design.moneyString
+import com.nikhil914.cashback.app.ui.design.typedAmount
 import com.nikhil914.cashback.data.repo.CardView
 import com.nikhil914.cashback.engine.BillState
 import com.nikhil914.cashback.engine.Bills
 import com.nikhil914.cashback.engine.Money
-import com.nikhil914.cashback.parser.Amounts
+import java.math.RoundingMode
 import java.time.temporal.ChronoUnit
 
 @Composable
@@ -44,95 +62,125 @@ fun BillsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
     val snap by vm.snapshot.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val payments by vm.payments.collectAsStateWithLifecycle(emptyList())
-    val s = snap ?: return
-    var payFor by remember { mutableStateOf<CardView?>(null) }
-    val cards = s.cards.filter { it.entity.isActive }.sortedWith(compareBy<CardView> { it.bill.dueDate == null }.thenBy { it.bill.dueDate?.toEpochDay() })
-    val monthTotal = cards.filter { it.bill.dueDate?.let { d -> d.month == s.today.month || d.isBefore(s.today) } ?: false }
-        .fold(Money.ZERO) { acc, c -> acc + c.bill.remaining }
-    val pending = payments.filter { !it.confirmed }
+    var payFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    val confirm = LocalConfirm.current
+    val paidTo = stringResource(R.string.paid_to)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Bills", style = MaterialTheme.typography.headlineSmall)
-        Text("To pay this month: ${monthTotal.aed()}", fontWeight = FontWeight.SemiBold)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s)) {
+        item(key = "title") { ScreenTitle(stringResource(R.string.tab_bills)) }
+        val s = snap
+        if (s == null) {
+            item(key = "loading") { repeat(4) { SkeletonRow() } }
+            return@LazyColumn
+        }
+        val cards = s.cards.filter { it.entity.isActive }
+        val open = cards.filter { it.bill.state != BillState.PAID_IN_FULL && it.bill.state != BillState.CREDIT }
+            .sortedWith(compareBy<CardView> { it.bill.dueDate == null }.thenBy { it.bill.dueDate?.toEpochDay() })
+        val done = cards.filter { it.bill.state == BillState.PAID_IN_FULL || it.bill.state == BillState.CREDIT }
+        val thisMonth = cards.filter { it.bill.dueDate?.let { d -> d.month == s.today.month && d.year == s.today.year || d.isBefore(s.today) } ?: false }
+        val toPay = sumMoney(thisMonth.mapNotNull { it.owed() })
+        val left = sumMoney(thisMonth.map { it.bill.remaining })
 
-        if (pending.isNotEmpty()) {
-            SectionTitle("Payment detected?")
-            pending.forEach { p ->
-                val name = s.cards.firstOrNull { it.entity.id == p.userCardId }?.name ?: "Card"
-                InfoCard {
-                    Text("$name: available limit rose by ${Money.fromFils(p.amountFils).aed()} with no purchase or refund to explain it.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.confirmPayment(p, true) }) { Text("Confirm payment") }
-                        TextButton(onClick = { vm.confirmPayment(p, false) }) { Text("Not a payment") }
-                    }
+        item(key = "header") {
+            Column(Modifier.padding(bottom = Space.m)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.month_to_pay, monthName(s.today)) + " ", style = CbType.label, color = Cb.colors.textSecondary)
+                }
+                MoneyText(toPay, style = CbType.display, mode = MoneyMode.WHOLE, animate = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MoneyText(left, style = CbType.bodyStrong, mode = MoneyMode.WHOLE, meaning = if (left.signum() > 0) Meaning.UNLOCK else Meaning.EARNED, animate = true)
+                    Text(" " + stringResource(R.string.left_word), style = CbType.body, color = Cb.colors.textSecondary)
                 }
             }
         }
 
-        cards.forEach { c -> BillCard(c, s.today, settings.creditTargetPct, { payFor = c }, { nav.navigate(Routes.cardEdit(c.entity.id)) }) }
+        val pending = payments.filter { !it.confirmed }
+        items(pending, key = { "p" + it.id }) { p ->
+            val name = s.cards.firstOrNull { it.entity.id == p.userCardId }?.name ?: ""
+            CbCard(Modifier.padding(bottom = Space.betweenCards)) {
+                Text(stringResource(R.string.payment_detected, name, moneyString(Money.fromFils(p.amountFils))), style = CbType.body, color = Cb.colors.textPrimary)
+                ButtonRow {
+                    PrimaryButton(stringResource(R.string.confirm_payment), { vm.confirmPayment(p, true) })
+                    SecondaryButton(stringResource(R.string.not_a_payment), { vm.confirmPayment(p, false) })
+                }
+            }
+        }
+
+        if (cards.isEmpty()) {
+            item(key = "empty") {
+                EmptyState(Icons.Filled.CalendarMonth, stringResource(R.string.empty_bills_title), stringResource(R.string.empty_bills_body))
+            }
+        }
+
+        items(open, key = { "b" + it.entity.id }) { c ->
+            Column(Modifier.padding(bottom = Space.betweenCards)) {
+                BillCard(c.billUi(s.today), onMarkPaid = { payFor = c.entity.id }, onOpen = { nav.navigate(Routes.cardDetail(c.entity.id)) })
+                val interest = c.bill.interestIfMinimumOnly
+                if (interest != null && interest.signum() > 0 && c.bill.minimumRemaining.signum() > 0) {
+                    Spacer(Modifier.height(Space.xs))
+                    AttentionRow(
+                        Meaning.RISK,
+                        Icons.Filled.Warning,
+                        stringResource(R.string.minimum_only_warning, moneyString(interest, MoneyMode.WHOLE)),
+                        onClick = { payFor = c.entity.id },
+                    )
+                }
+            }
+        }
+        items(done, key = { "d" + it.entity.id }) { c ->
+            Column(Modifier.padding(bottom = Space.s)) {
+                BillCard(c.billUi(s.today), onMarkPaid = {}, onOpen = { nav.navigate(Routes.cardDetail(c.entity.id)) })
+            }
+        }
+
+        val soon = cards.filter { c ->
+            val d = c.nextStatementDate ?: return@filter false
+            val days = ChronoUnit.DAYS.between(s.today, d)
+            days in 0..10 && c.entity.creditLimitFils != null && c.balance != null
+        }
+        if (soon.isNotEmpty()) {
+            item(key = "score") {
+                SectionHeader(stringResource(R.string.credit_score))
+                Column(verticalArrangement = Arrangement.spacedBy(Space.betweenCards)) {
+                    soon.forEach { c ->
+                        val limit = Money.fromFils(c.entity.creditLimitFils!!)
+                        val balance = c.balance!!
+                        CbCard {
+                            UtilisationGauge(
+                                cardName = c.name,
+                                balance = balance,
+                                limit = limit,
+                                targetPct = settings.creditTargetPct,
+                                statementDate = c.nextStatementDate!!,
+                                payBefore = Bills.payBeforeStatement(balance, limit, settings.creditTargetPct),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(Space.xl))
+            }
+        }
     }
 
-    payFor?.let { c ->
-        var amount by remember(c.entity.id) { mutableStateOf(c.bill.remaining.takeIf { it.signum() > 0 }?.toPlainString().orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { payFor = null },
-            title = { Text("Add payment to ${c.name}") },
-            text = { AmountField("Amount (AED)", amount, { amount = it }) },
-            confirmButton = {
-                TextButton(onClick = {
-                    Amounts.parse(amount)?.let { vm.addPayment(c.entity.id, it) }
-                    payFor = null
-                }) { Text("Save") }
+    val card = payFor?.let { id -> snap?.cards?.firstOrNull { it.entity.id == id } }
+    if (card != null) {
+        var amount by remember(card.entity.id) {
+            mutableStateOf(card.bill.remaining.takeIf { it.signum() > 0 }?.setScale(2, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString().orEmpty())
+        }
+        CbSheet(
+            title = stringResource(R.string.mark_paid_title, card.name),
+            onDismiss = { payFor = null },
+            primaryAction = stringResource(R.string.save),
+            primaryEnabled = typedAmount(amount) != null,
+            onPrimary = {
+                typedAmount(amount)?.let {
+                    vm.addPayment(card.entity.id, it)
+                    confirm.show(paidTo.format(moneyString(it), card.name))
+                }
+                payFor = null
             },
-            dismissButton = { TextButton(onClick = { payFor = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun BillCard(c: CardView, today: java.time.LocalDate, targetPct: Int, onPay: () -> Unit, onEdit: () -> Unit) {
-    val b = c.bill
-    InfoCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(c.name, fontWeight = FontWeight.SemiBold)
-            b.dueDate?.let { d ->
-                val days = ChronoUnit.DAYS.between(today, d)
-                Text(if (days >= 0) "due in $days days" else "overdue", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        when (b.state) {
-            BillState.NO_STATEMENT -> Text("No statement yet. Enter the amount to pay on the card page.", style = MaterialTheme.typography.bodySmall)
-            BillState.DUE -> Text("Pay ${b.remaining.aed()}" + (b.dueDate?.let { " by ${it.fmt()}" } ?: ""), fontWeight = FontWeight.SemiBold)
-            BillState.PARTLY_PAID -> Text("${b.remaining.aed()} left" + (b.dueDate?.let { " by ${it.fmt()}" } ?: ""), fontWeight = FontWeight.SemiBold)
-            BillState.PAID_IN_FULL -> Text("Paid in full", color = Color(0xFF2E7D32), fontWeight = FontWeight.SemiBold)
-            BillState.CREDIT -> Text("${b.credit.aed()} credit", color = Color(0xFF2E7D32), fontWeight = FontWeight.SemiBold)
-        }
-        if (b.state == BillState.DUE || b.state == BillState.PARTLY_PAID) {
-            if (b.minimumRemaining.signum() > 0) Text("Minimum due ${b.minimumRemaining.aedShort()}", style = MaterialTheme.typography.bodySmall)
-            b.interestIfMinimumOnly?.takeIf { it.signum() > 0 }?.let {
-                Text("Paying only the minimum costs about ${it.aedShort()} interest next month.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            b.lateFeeAed?.let { Text("Late fee ${it.aedShort()}", style = MaterialTheme.typography.bodySmall) }
-        }
-        if (b.nextBillSoFar.signum() > 0) Text("Next bill so far: ${b.nextBillSoFar.aedShort()}", style = MaterialTheme.typography.bodySmall)
-        val limit = c.entity.creditLimitFils?.let(Money::fromFils)
-        val balance = c.balance
-        val stmt = c.nextStatementDate
-        if (stmt != null && limit != null && balance != null) {
-            val pct = Bills.utilisationPct(balance, limit)
-            val pay = Bills.payBeforeStatement(balance, limit, targetPct)
-            Text(
-                "Statement on ${stmt.fmt()}: balance ${balance.aedShort()} ($pct% of limit)." +
-                    if (pay.signum() > 0) " Pay ${pay.aedShort()} before then to report under $targetPct%." else "",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        c.latestStatement?.let {
-            Text("Last statement: ${Money.fromFils(it.totalDueFils).aedShort()}" + (it.statementDate?.let { d -> " on ${java.time.LocalDate.ofEpochDay(d).fmt()}" } ?: ""), style = MaterialTheme.typography.bodySmall)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onPay) { Text("Add payment") }
-            TextButton(onClick = onEdit) { Text("Edit amounts") }
+        ) {
+            AmountInput(amount, { amount = it })
         }
     }
 }

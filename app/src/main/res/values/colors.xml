@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_bg">#0F5132</color>
+    <color name="ic_bg">#0B1220</color>
+    <color name="background">#0B1220</color>
+    <color name="earned">#047857</color>
+    <color name="widget_preview_bg">#121A2B</color>
+    <color name="widget_preview_text">#E6EAF2</color>
+    <color name="widget_preview_secondary">#9AA6BD</color>
 </resources>

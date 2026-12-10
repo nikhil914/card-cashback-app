@@ -2,27 +2,42 @@ package com.nikhil914.cashback.app.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,26 +46,57 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.nikhil914.cashback.app.R
 import com.nikhil914.cashback.app.Routes
 import com.nikhil914.cashback.app.ui.AmountField
-import com.nikhil914.cashback.app.ui.InfoCard
 import com.nikhil914.cashback.app.ui.KeyValue
 import com.nikhil914.cashback.app.ui.NumberField
-import com.nikhil914.cashback.app.ui.Picker
-import com.nikhil914.cashback.app.ui.SectionTitle
 import com.nikhil914.cashback.app.ui.SwitchRow
 import com.nikhil914.cashback.app.ui.TextInput
-import com.nikhil914.cashback.app.ui.aed
-import com.nikhil914.cashback.app.ui.aedShort
 import com.nikhil914.cashback.app.ui.fmt
 import com.nikhil914.cashback.app.ui.label
+import com.nikhil914.cashback.app.ui.design.ButtonRow
+import com.nikhil914.cashback.app.ui.design.CARD_COLOURS
+import com.nikhil914.cashback.app.ui.design.Cb
+import com.nikhil914.cashback.app.ui.design.CbCard
+import com.nikhil914.cashback.app.ui.design.CbFilterChip
+import com.nikhil914.cashback.app.ui.design.CbType
+import com.nikhil914.cashback.app.ui.design.CardChip
+import com.nikhil914.cashback.app.ui.design.CardMeter
+import com.nikhil914.cashback.app.ui.design.ChipSize
+import com.nikhil914.cashback.app.ui.design.EmptyState
+import com.nikhil914.cashback.app.ui.design.Meaning
+import com.nikhil914.cashback.app.ui.design.MoneyMode
+import com.nikhil914.cashback.app.ui.design.MoneyText
+import com.nikhil914.cashback.app.ui.design.Pill
+import com.nikhil914.cashback.app.ui.design.PrimaryButton
+import com.nikhil914.cashback.app.ui.design.ScreenTitle
+import com.nikhil914.cashback.app.ui.design.SecondaryButton
+import com.nikhil914.cashback.app.ui.design.SectionHeader
+import com.nikhil914.cashback.app.ui.design.SelectField
+import com.nikhil914.cashback.app.ui.design.Shapes
+import com.nikhil914.cashback.app.ui.design.SkeletonRow
+import com.nikhil914.cashback.app.ui.design.Space
+import com.nikhil914.cashback.app.ui.design.StatusPill
+import com.nikhil914.cashback.app.ui.design.TextLink
+import com.nikhil914.cashback.app.ui.design.chip
+import com.nikhil914.cashback.app.ui.design.moneyString
+import com.nikhil914.cashback.app.ui.design.presetColour
 import com.nikhil914.cashback.data.db.UserCardEntity
 import com.nikhil914.cashback.engine.Advisor
 import com.nikhil914.cashback.engine.CardContext
@@ -77,76 +123,254 @@ fun statusLabel(status: String): String = when (status) {
 
 @Composable
 fun CardsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
-    var tab by rememberSaveable { mutableStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("My cards") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Card catalog") })
+    val snap by vm.snapshot.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
+        ScreenTitle(stringResource(R.string.tab_cards)) {
+            TextLink(stringResource(R.string.add_card), { nav.navigate(Routes.cardEdit(0)) })
         }
-        if (tab == 0) MyCards(nav, vm) else CatalogBrowser(nav, vm)
+        val s = snap
+        when {
+            s == null -> repeat(3) { SkeletonRow() }
+            s.cards.isEmpty() -> EmptyState(
+                Icons.Filled.CreditCard,
+                stringResource(R.string.empty_cards_title),
+                stringResource(R.string.empty_cards_body),
+                action = stringResource(R.string.add_card),
+                onAction = { nav.navigate(Routes.cardEdit(0)) },
+            )
+            else -> Wallet(s.cards.sortedByDescending { it.entity.isActive }) { nav.navigate(Routes.cardDetail(it.entity.id)) }
+        }
+        SectionHeader(stringResource(R.string.more_word))
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            LinkRow(Icons.Filled.Timeline, stringResource(R.string.monthly_plan)) { nav.navigate(Routes.PLAN) }
+            LinkRow(Icons.Filled.LocalOffer, stringResource(R.string.offers)) { nav.navigate(Routes.OFFERS) }
+            LinkRow(Icons.Filled.Search, stringResource(R.string.card_catalog)) { nav.navigate(Routes.CATALOG) }
+        }
+        Spacer(Modifier.height(Space.xl))
+    }
+}
+
+private val PEEK = 64.dp
+
+/** Large card chips stacked with a slight overlap; each shows its top band. */
+@Composable
+private fun Wallet(cards: List<com.nikhil914.cashback.data.repo.CardView>, onOpen: (com.nikhil914.cashback.data.repo.CardView) -> Unit) {
+    val openLabel = stringResource(R.string.open_card)
+    Column {
+        cards.forEachIndexed { i, c ->
+            val last = i == cards.lastIndex
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (last) Modifier else Modifier.height(PEEK))
+                    .clip(Shapes.card)
+                    .clickable(role = Role.Button, onClickLabel = openLabel) { onOpen(c) },
+            ) {
+                CardChip(c.chip(), ChipSize.LARGE, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true))
+                Row(Modifier.align(Alignment.TopEnd).padding(Space.m)) {
+                    if (!c.entity.isActive) Pill(stringResource(R.string.inactive), Meaning.SECONDARY)
+                    else StatusPill(c.pill())
+                }
+            }
+            if (!last) Spacer(Modifier.height(4.dp))
+        }
     }
 }
 
 @Composable
-private fun MyCards(nav: NavHostController, vm: AppViewModel) {
+fun LinkRow(icon: ImageVector, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Shapes.button).background(Cb.colors.surface1)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Cb.colors.textSecondary)
+        Spacer(Modifier.width(Space.m))
+        Text(text, style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Cb.colors.textSecondary)
+    }
+}
+
+@Composable
+fun CardDetailScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltViewModel()) {
     val snap by vm.snapshot.collectAsStateWithLifecycle()
-    val cards = snap?.cards.orEmpty()
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item {
-            Button(onClick = { nav.navigate(Routes.cardEdit(0)) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Add card") }
+    val context = LocalContext.current
+    val c = snap?.cards?.firstOrNull { it.entity.id == id }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
+        if (c == null) {
+            Spacer(Modifier.height(Space.l)); repeat(3) { SkeletonRow() }
+            return@Column
         }
-        items(cards, key = { it.entity.id }) { c ->
-            InfoCard(Modifier.clickable { nav.navigate(Routes.cardEdit(c.entity.id)) }) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(c.name + (c.entity.last4?.let { " ••$it" } ?: ""), fontWeight = FontWeight.SemiBold)
-                    Text(if (c.entity.isActive) "" else "Inactive")
-                }
-                Text(c.catalogCard?.name ?: "Not linked to a catalog card", style = MaterialTheme.typography.bodySmall)
-                c.catalogCard?.let { Text(statusLabel(it.status), style = MaterialTheme.typography.bodySmall) }
-                Text("This period: ${c.spendThisPeriod.aedShort()} spent" + (c.tracker?.let { ", ${it.earnedAed.aedShort()} earned" } ?: ""), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(Space.l))
+        CardChip(c.chip(), ChipSize.LARGE, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(Space.l))
+        val cat = c.catalogCard
+        val rule = cat?.ruleFor(LocalDate.now().toString())
+        RuleBanner(cat, onConfirm = { cat?.let { nav.navigate(Routes.confirmRules(it.id)) } }, onLink = { nav.navigate(Routes.cardEdit(id)) })
+        Spacer(Modifier.height(Space.m))
+        CbCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.this_month), style = CbType.label, color = Cb.colors.textSecondary, modifier = Modifier.weight(1f))
+                StatusPill(c.pill())
+            }
+            Spacer(Modifier.height(Space.s))
+            CardMeter(c.tracker, c.usable, onConfirmRules = cat?.let { { nav.navigate(Routes.confirmRules(it.id)) } })
+            KeyValue(stringResource(R.string.spent_this_period)) { MoneyText(c.spendThisPeriod, style = CbType.bodyStrong, mode = MoneyMode.WHOLE) }
+            c.tracker?.availableLimitAed?.let { KeyValue(stringResource(R.string.available_limit)) { MoneyText(it, style = CbType.bodyStrong, mode = MoneyMode.WHOLE) } }
+        }
+        if (rule != null) {
+            SectionHeader(stringResource(R.string.rates))
+            CbCard {
+                RatesTable(rule, c.tracker?.categoryCaps.orEmpty())
+            }
+        }
+        SectionHeader(stringResource(R.string.details))
+        CbCard {
+            c.entity.creditLimitFils?.let { KeyValue(stringResource(R.string.credit_limit)) { MoneyText(Money.fromFils(it), style = CbType.bodyStrong, mode = MoneyMode.WHOLE) } }
+            KeyValue(stringResource(R.string.statement_day), c.entity.statementDay?.toString() ?: "-")
+            KeyValue(stringResource(R.string.due_day), c.entity.dueDay?.toString() ?: "-")
+            c.entity.last4?.let { KeyValue(stringResource(R.string.last4), it) }
+            ButtonRow { SecondaryButton(stringResource(R.string.edit_details), { nav.navigate(Routes.cardEdit(id)) }) }
+        }
+        if (cat != null && cat.gotchas.isNotEmpty()) {
+            SectionHeader(stringResource(R.string.watch_out))
+            CbCard { cat.gotchas.forEach { Text("• $it", style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.padding(vertical = 2.dp)) } }
+        }
+        if (cat != null) {
+            SectionHeader(stringResource(R.string.sources))
+            Row {
+                TextLink(stringResource(R.string.catalog_source), { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cat.sourceUrl))) })
+                cat.bankUrl?.let { url -> TextLink(stringResource(R.string.bank_page), { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) }
+                TextLink(stringResource(R.string.all_rules), { nav.navigate(Routes.catalogCard(cat.id)) })
+            }
+        }
+        Spacer(Modifier.height(Space.xl))
+    }
+}
+
+@Composable
+private fun RuleBanner(cat: CatalogCard?, onConfirm: () -> Unit, onLink: () -> Unit) {
+    when {
+        cat == null -> CbCard(onClick = onLink) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = Cb.colors.unlock)
+                Spacer(Modifier.width(Space.m))
+                Text(stringResource(R.string.not_linked), style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.weight(1f))
+            }
+        }
+        cat.usableForAdvice -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Verified, contentDescription = null, tint = Cb.colors.earned, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Space.s))
+            Text(
+                statusLabel(cat.status) + (cat.verifiedOn?.let { " " + runCatching { LocalDate.parse(it).fmt() }.getOrDefault(it) } ?: ""),
+                style = CbType.label,
+                color = Cb.colors.earned,
+            )
+        }
+        else -> CbCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = Cb.colors.unlock)
+                Spacer(Modifier.width(Space.m))
+                Text(stringResource(R.string.rules_unverified_body), style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.weight(1f))
+            }
+            ButtonRow {
+                PrimaryButton(stringResource(R.string.confirm_rules), onConfirm)
             }
         }
     }
 }
 
 @Composable
-private fun CatalogBrowser(nav: NavHostController, vm: AppViewModel) {
+private fun RatesTable(rule: RuleVersion, caps: List<com.nikhil914.cashback.engine.CategoryCapLeft>) {
+    val unit = if (rule.rateUnit.name == "POINTS_PER_100_AED") " pts" else ""
+    Row(Modifier.fillMaxWidth().padding(bottom = Space.xs)) {
+        Text(stringResource(R.string.category), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.rate), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.width(64.dp))
+        Text(stringResource(R.string.cap_left_col), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.width(88.dp))
+    }
+    val rows = rule.rates.ifEmpty { rule.tiers.lastOrNull()?.rates.orEmpty() }
+    rows.forEach { r ->
+        val region = when (r.region.name) {
+            "INTERNATIONAL" -> " (abroad)"
+            "EU" -> " (EU)"
+            else -> ""
+        }
+        val label = r.category.label() + region
+        val left = caps.firstOrNull { it.label.equals(label, true) || it.label.startsWith(r.category.label(), true) }?.capLeft
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.weight(1f))
+            Text(Advisor.pct(r.ratePct) + unit, style = CbType.bodyStrong.copy(fontFeatureSettings = com.nikhil914.cashback.app.ui.design.TABULAR), color = Cb.colors.earned, modifier = Modifier.width(64.dp))
+            Box(Modifier.width(88.dp)) {
+                when {
+                    left != null -> MoneyText(left, style = CbType.label, mode = MoneyMode.WHOLE, meaning = if (left.signum() == 0) Meaning.CAPPED else Meaning.SECONDARY)
+                    r.capAed != null -> MoneyText(Money.of(r.capAed!!), style = CbType.label, mode = MoneyMode.WHOLE, meaning = Meaning.SECONDARY)
+                    else -> Text("-", style = CbType.label, color = Cb.colors.textSecondary)
+                }
+            }
+        }
+    }
+    describeRule(rule).filter { line -> rows.none { line.startsWith(it.category.label()) } }.forEach {
+        Text("• $it", style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CatalogBrowserScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var bank by rememberSaveable { mutableStateOf("All") }
+    var bank by rememberSaveable { mutableStateOf<String?>(null) }
     var type by rememberSaveable { mutableStateOf<RewardType?>(null) }
     var islamicOnly by rememberSaveable { mutableStateOf(false) }
+    var noFee by rememberSaveable { mutableStateOf(false) }
     var maxSalary by rememberSaveable { mutableStateOf("") }
-    var maxFee by rememberSaveable { mutableStateOf("") }
-    val banks = listOf("All") + catalog.cards.map { it.bank }.distinct().sorted()
+    val banks = catalog.cards.map { it.bank }.distinct().sorted()
     val salaryCap = maxSalary.toDoubleOrNull()
-    val feeCap = maxFee.toDoubleOrNull()
     val shown = catalog.cards.filter { c ->
         (query.isBlank() || c.name.contains(query, true) || c.bank.contains(query, true)) &&
-            (bank == "All" || c.bank == bank) && (type == null || c.rewardType == type) && (!islamicOnly || c.islamic) &&
-            (salaryCap == null || (c.minSalaryAed ?: 0.0) <= salaryCap) && (feeCap == null || (c.annualFeeAed ?: 0.0) <= feeCap)
+            (bank == null || c.bank == bank) && (type == null || c.rewardType == type) && (!islamicOnly || c.islamic) &&
+            (salaryCap == null || (c.minSalaryAed ?: 0.0) <= salaryCap) && (!noFee || (c.annualFeeAed ?: 0.0) == 0.0)
     }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Space.screen)) {
         item {
-            TextInput("Search", query, { query = it })
-            Picker("Bank", banks.map { it to it }, bank, { bank = it })
-            Picker("Reward", listOf<Pair<RewardType?, String>>(null to "Any") + RewardType.entries.map { it to it.name.lowercase() }, type, { type = it })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField("Max salary", maxSalary, { maxSalary = it.take(6) }, Modifier.weight(1f))
-                NumberField("Max fee", maxFee, { maxFee = it }, Modifier.weight(1f))
+            ScreenTitle(stringResource(R.string.card_catalog))
+            TextInput(stringResource(R.string.search), query, { query = it })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(vertical = Space.s)) {
+                item { CbFilterChip(type == RewardType.CASHBACK, stringResource(R.string.cashback_word), { type = if (type == RewardType.CASHBACK) null else RewardType.CASHBACK }) }
+                item { CbFilterChip(type == RewardType.MILES, stringResource(R.string.miles_word), { type = if (type == RewardType.MILES) null else RewardType.MILES }) }
+                item { CbFilterChip(type == RewardType.POINTS, stringResource(R.string.points_word), { type = if (type == RewardType.POINTS) null else RewardType.POINTS }) }
+                item { CbFilterChip(noFee, stringResource(R.string.no_annual_fee), { noFee = !noFee }) }
+                item { CbFilterChip(islamicOnly, stringResource(R.string.islamic), { islamicOnly = !islamicOnly }) }
             }
-            SwitchRow("Islamic only", islamicOnly) { islamicOnly = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                SelectField(stringResource(R.string.bank), listOf<Pair<String?, String>>(null to stringResource(R.string.all)) + banks.map { it to it }, bank, { bank = it }, Modifier.weight(1f))
+                NumberField(stringResource(R.string.max_salary), maxSalary, { maxSalary = it.take(6) }, Modifier.weight(1f))
+            }
             if (catalog.cards.isEmpty()) {
-                Text("No catalog loaded. Import catalog.json in Settings.", modifier = Modifier.padding(vertical = 8.dp))
+                EmptyState(Icons.Filled.Search, stringResource(R.string.no_catalog_title), stringResource(R.string.no_catalog_body))
+            } else {
+                Text(stringResource(R.string.n_cards, shown.size), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.padding(vertical = Space.s))
             }
         }
         items(shown, key = { it.id }) { c ->
-            InfoCard(Modifier.clickable { nav.navigate(Routes.catalogCard(c.id)) }) {
-                Text(c.name, fontWeight = FontWeight.SemiBold)
-                Text("${c.bank} · ${c.rewardType.name.lowercase()} · ${statusLabel(c.status)}", style = MaterialTheme.typography.bodySmall)
-                c.annualFeeAed?.let { Text("Annual fee ${Money.of(it).aedShort()}", style = MaterialTheme.typography.bodySmall) }
+            CbCard(Modifier.padding(bottom = Space.s), onClick = { nav.navigate(Routes.catalogCard(c.id)) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = CbType.bodyStrong, color = Cb.colors.textPrimary)
+                        Text("${c.bank} · ${c.rewardType.name.lowercase()}", style = CbType.caption, color = Cb.colors.textSecondary)
+                    }
+                    if (c.usableForAdvice) Pill(statusLabel(c.status), Meaning.EARNED, icon = Icons.Filled.Verified)
+                    else Pill(statusLabel(c.status), Meaning.SECONDARY, dashed = true)
+                }
+                c.annualFeeAed?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Text(stringResource(R.string.annual_fee) + " ", style = CbType.caption, color = Cb.colors.textSecondary)
+                        MoneyText(Money.of(it), style = CbType.caption, mode = MoneyMode.WHOLE, meaning = Meaning.SECONDARY)
+                    }
+                }
             }
         }
+        item { Spacer(Modifier.height(Space.xl)) }
     }
 }
 
@@ -154,23 +378,23 @@ fun describeRule(rule: RuleVersion): List<String> {
     val lines = ArrayList<String>()
     rule.minSpend?.let {
         val where = if (it.measuredIn.name == "PREVIOUS_PERIOD") " in the previous month" else ""
-        lines += "Minimum ${Money.of(it.amountAed).aedShort()} ${it.basis.name.lowercase()} spend$where, else ${Advisor.pct(it.belowRatePct)}"
+        lines += "Minimum ${moneyString(Money.of(it.amountAed), MoneyMode.WHOLE)} ${it.basis.name.lowercase()} spend$where, else ${Advisor.pct(it.belowRatePct)}"
     }
-    rule.overallCapAed?.let { lines += "Monthly cap ${Money.of(it).aedShort()}" }
+    rule.overallCapAed?.let { lines += "Monthly cap ${moneyString(Money.of(it), MoneyMode.WHOLE)}" }
     rule.capPctOfCreditLimit?.let { lines += "Cap ${Advisor.pct(it)} of credit limit" }
     if (rule.onlyWithinCreditLimit) lines += "Only spend within the credit limit earns"
     rule.chosenCategories?.let { cr ->
         lines += "Choose ${cr.count}: ${cr.options.joinToString { it.label() }}" +
-            (rule.chosenCategoryCapAed?.let { ", cap ${Money.of(it).aedShort()} each" } ?: "")
+            (rule.chosenCategoryCapAed?.let { ", cap ${moneyString(Money.of(it), MoneyMode.WHOLE)} each" } ?: "")
     }
     rule.tiers.forEach { t ->
         val chosen = t.chosenRatePct?.let { " chosen ${Advisor.pct(it)}" } ?: ""
-        lines += "From ${Money.of(t.minTotalSpendAed).aedShort()}:$chosen " + t.rates.joinToString { "${it.category.label()} ${Advisor.pct(it.ratePct)}" }
+        lines += "From ${moneyString(Money.of(t.minTotalSpendAed), MoneyMode.WHOLE)}:$chosen " + t.rates.joinToString { "${it.category.label()} ${Advisor.pct(it.ratePct)}" }
     }
     val unit = if (rule.rateUnit.name == "POINTS_PER_100_AED") " pts/100" else ""
     rule.rates.forEach { r ->
         val region = if (r.region.name == "LOCAL") "" else " (${r.region.name.lowercase()})"
-        val cap = r.capAed?.let { ", cap ${Money.of(it).aedShort()}" } ?: ""
+        val cap = r.capAed?.let { ", cap ${moneyString(Money.of(it), MoneyMode.WHOLE)}" } ?: ""
         val m = r.matchers.mapNotNull { it.merchantRegex }.joinToString().let { if (it.isBlank()) "" else " [$it]" }
         lines += "${r.category.label()}$region: ${Advisor.pct(r.ratePct)}$unit$cap$m"
     }
@@ -178,51 +402,81 @@ fun describeRule(rule: RuleVersion): List<String> {
     return lines
 }
 
+data class Comparison(val months: Int, val total: BigDecimal, val yearly: BigDecimal, val net: BigDecimal, val fee: BigDecimal)
+
 @Composable
 fun CatalogCardScreen(nav: NavHostController, id: String, vm: AppViewModel = hiltViewModel()) {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
-    val card = catalog.cards.firstOrNull { it.id == id } ?: return
+    val card = catalog.cards.firstOrNull { it.id == id }
     val context = LocalContext.current
-    var compare by remember { mutableStateOf<String?>(null) }
-    val rule = card.ruleFor(LocalDate.now().toString())
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(card.name, style = MaterialTheme.typography.headlineSmall)
-        Text("${card.bank} · ${statusLabel(card.status)}" + (card.verifiedOn?.let { " on $it" } ?: ""))
-        SectionTitle("Rewards")
-        rule?.let { describeRule(it).forEach { line -> Text("• $line") } }
-        SectionTitle("Fees")
-        card.annualFeeAed?.let { KeyValue("Annual fee", Money.of(it).aed()) }
-        card.annualFeeWaiver?.let { KeyValue("Fee waiver", it) }
-        card.fxFeePct?.let { KeyValue("FX fee", Advisor.pct(it)) }
-        card.monthlyInterestPct?.let { KeyValue("Interest per month", Advisor.pct(it)) }
-        card.lateFeeAed?.let { KeyValue("Late fee", Money.of(it).aed()) }
-        card.minSalaryAed?.let { KeyValue("Minimum salary", Money.of(it).aedShort()) }
+    var compare by remember { mutableStateOf<Comparison?>(null) }
+    var noSpend by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
+        if (card == null) { Spacer(Modifier.height(Space.l)); SkeletonRow(); return@Column }
+        val rule = card.ruleFor(LocalDate.now().toString())
+        ScreenTitle(card.name)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(card.bank + "  ", style = CbType.body, color = Cb.colors.textSecondary)
+            if (card.usableForAdvice) Pill(statusLabel(card.status) + (card.verifiedOn?.let { " $it" } ?: ""), Meaning.EARNED, icon = Icons.Filled.Verified)
+            else Pill(statusLabel(card.status), Meaning.SECONDARY, dashed = true)
+        }
+        SectionHeader(stringResource(R.string.rewards))
+        CbCard { rule?.let { describeRule(it).forEach { line -> Text("• $line", style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.padding(vertical = 2.dp)) } } }
+        SectionHeader(stringResource(R.string.fees))
+        CbCard {
+            card.annualFeeAed?.let { KeyValue(stringResource(R.string.annual_fee)) { MoneyText(Money.of(it), style = CbType.bodyStrong) } }
+            card.annualFeeWaiver?.let { KeyValue(stringResource(R.string.fee_waiver), it) }
+            card.fxFeePct?.let { KeyValue(stringResource(R.string.fx_fee), Advisor.pct(it)) }
+            card.monthlyInterestPct?.let { KeyValue(stringResource(R.string.interest_month), Advisor.pct(it)) }
+            card.lateFeeAed?.let { KeyValue(stringResource(R.string.late_fee)) { MoneyText(Money.of(it), style = CbType.bodyStrong) } }
+            card.minSalaryAed?.let { KeyValue(stringResource(R.string.min_salary)) { MoneyText(Money.of(it), style = CbType.bodyStrong, mode = MoneyMode.WHOLE) } }
+        }
         if (card.gotchas.isNotEmpty()) {
-            SectionTitle("Watch out")
-            card.gotchas.forEach { Text("• $it") }
+            SectionHeader(stringResource(R.string.watch_out))
+            CbCard { card.gotchas.forEach { Text("• $it", style = CbType.body, color = Cb.colors.textPrimary) } }
         }
-        SectionTitle("Sources")
-        TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.sourceUrl))) }) { Text("Catalog source") }
-        card.bankUrl?.let { url -> TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) { Text("Bank page") } }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { nav.navigate(Routes.confirmRules(card.id)) }) {
-                Text(if (card.usableForAdvice) "Edit rules" else "Confirm rules")
+        SectionHeader(stringResource(R.string.compare_with_spend))
+        val cmp = compare
+        CbCard {
+            when {
+                cmp != null -> {
+                    Text(stringResource(R.string.yearly_gain_after_fee), style = CbType.label, color = Cb.colors.textSecondary)
+                    MoneyText(cmp.net, style = CbType.headline, mode = MoneyMode.WHOLE, meaning = if (cmp.net.signum() > 0) Meaning.EARNED else Meaning.RISK)
+                    Text(
+                        stringResource(R.string.compare_detail, cmp.months, moneyString(cmp.total, MoneyMode.WHOLE), moneyString(cmp.yearly, MoneyMode.WHOLE), moneyString(cmp.fee, MoneyMode.WHOLE)),
+                        style = CbType.caption,
+                        color = Cb.colors.textSecondary,
+                    )
+                }
+                noSpend -> Text(stringResource(R.string.no_recent_spend), style = CbType.body, color = Cb.colors.textSecondary)
+                else -> Text(stringResource(R.string.compare_hint), style = CbType.body, color = Cb.colors.textSecondary)
             }
-            if (card.status == CardStatus.USER_VERIFIED) OutlinedButton(onClick = { vm.resetRules(card.id) }) { Text("Reset") }
+            ButtonRow {
+                SecondaryButton(stringResource(R.string.compare_with_spend), {
+                    vm.launch {
+                        val spends = vm.recentSpends()
+                        val r = compareWithSpend(card, spends)
+                        compare = r
+                        noSpend = r == null
+                    }
+                })
+            }
         }
-        OutlinedButton(onClick = {
-            vm.launch {
-                val spends = vm.recentSpends()
-                compare = compareWithSpend(card, spends)
-            }
-        }) { Text("Compare with my spend") }
-        compare?.let { Text(it, modifier = Modifier.padding(vertical = 8.dp)) }
+        SectionHeader(stringResource(R.string.sources))
+        Row {
+            TextLink(stringResource(R.string.catalog_source), { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.sourceUrl))) })
+            card.bankUrl?.let { url -> TextLink(stringResource(R.string.bank_page), { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) }
+        }
+        ButtonRow(Modifier.padding(bottom = Space.xl)) {
+            SecondaryButton(stringResource(if (card.usableForAdvice) R.string.edit_rules else R.string.confirm_rules), { nav.navigate(Routes.confirmRules(card.id)) })
+            if (card.status == CardStatus.USER_VERIFIED) SecondaryButton(stringResource(R.string.reset), { vm.resetRules(card.id) })
+        }
     }
 }
 
 /** Runs the last 3 months of real spend through a catalog card; yearly value net of the annual fee. */
-fun compareWithSpend(card: CatalogCard, spends: List<Spend>): String {
-    if (spends.isEmpty()) return "No spend recorded in the last 3 months."
+fun compareWithSpend(card: CatalogCard, spends: List<Spend>): Comparison? {
+    if (spends.isEmpty()) return null
     val byMonth = spends.groupBy { Periods.calendarMonth(Periods.localDate(it.timestamp)).start }
     var total = Money.ZERO
     for ((start, list) in byMonth) {
@@ -234,7 +488,7 @@ fun compareWithSpend(card: CatalogCard, spends: List<Spend>): String {
     val months = byMonth.size.coerceAtLeast(1)
     val yearly = total.multiply(BigDecimal(12)).divide(BigDecimal(months), 2, java.math.RoundingMode.HALF_UP)
     val fee = card.annualFeeAed?.let { Money.of(it) } ?: Money.ZERO
-    return "Over $months month(s) this card would have earned ${total.aedShort()}. About ${yearly.aedShort()} a year, ${(yearly - fee).aedShort()} after the annual fee."
+    return Comparison(months, total, yearly, yearly - fee, fee)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -252,6 +506,7 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
     var statementDay by remember { mutableStateOf("") }
     var dueDay by remember { mutableStateOf("") }
     var active by remember { mutableStateOf(true) }
+    var colour by remember { mutableStateOf(0) }
     val chosen = remember { mutableStateListOf<Category>() }
     var balance by remember { mutableStateOf("") }
     var toPay by remember { mutableStateOf("") }
@@ -266,6 +521,7 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
                 limit = c.creditLimitFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
                 statementDay = c.statementDay?.toString().orEmpty(); dueDay = c.dueDay?.toString().orEmpty()
                 active = c.isActive
+                colour = c.colour
                 chosen.clear(); chosen.addAll(c.chosenCategories.split(',').mapNotNull { s -> runCatching { Category.valueOf(s.trim()) }.getOrNull() })
                 balance = c.manualBalanceFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
                 toPay = c.manualAmountToPayFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
@@ -274,58 +530,74 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
             loaded = true
         }
     }
-    if (!loaded) return
+    if (!loaded) { Column(Modifier.padding(Space.screen)) { repeat(4) { SkeletonRow() } }; return }
     val view = snap?.cards?.firstOrNull { it.entity.id == id }
     val selectedCatalog = catalog.cards.firstOrNull { it.id == catalogId }
     val rule = selectedCatalog?.ruleFor(LocalDate.now().toString())
+    val shownColour = if (colour != 0) colour else presetColour(catalogId, id)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(if (id == 0L) "Add card" else "Edit card", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
+        ScreenTitle(stringResource(if (id == 0L) R.string.add_card else R.string.edit_card))
+        CardChip(entity.copy(nickname = nickname.ifBlank { bank }, last4 = last4.ifBlank { null }, catalogCardId = catalogId, colour = shownColour).chip(), ChipSize.LARGE, Modifier.fillMaxWidth())
+        SectionHeader(stringResource(R.string.colour))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            CARD_COLOURS.forEach { argb ->
+                val v = argb.toInt()
+                val selected = v == shownColour
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(v))
+                        .then(if (selected) Modifier.border(3.dp, Cb.colors.textPrimary, CircleShape) else Modifier)
+                        .clickable(role = Role.RadioButton) { colour = v }
+                        .semantics { this.selected = selected; contentDescription = "Colour ${String.format("#%06X", v and 0xFFFFFF)}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = com.nikhil914.cashback.app.ui.design.contentOn(Color(v)))
+                }
+            }
+        }
+        SectionHeader(stringResource(R.string.card_section))
         val options = catalog.cards.filter { bank.isBlank() || it.bank.equals(bank, true) || id == 0L }
             .map { it.id to "${it.name} (${statusLabel(it.status)})" }
-        Picker("Catalog card", listOf<Pair<String?, String>>(null to "None") + options, catalogId, { v ->
+        SelectField(stringResource(R.string.catalog_card), listOf<Pair<String?, String>>(null to stringResource(R.string.none)) + options, catalogId, { v ->
             catalogId = v
             catalog.cards.firstOrNull { it.id == v }?.let { c ->
                 if (bank.isBlank()) bank = c.bank
                 if (nickname.isBlank()) nickname = c.name.removeSuffix(" Credit Card")
             }
         })
-        TextInput("Nickname", nickname, { nickname = it })
-        TextInput("Bank", bank, { bank = it })
-        NumberField("Last 4 digits", last4, { last4 = it })
-        AmountField("Credit limit (AED)", limit, { limit = it })
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("Statement day", statementDay, { statementDay = it.take(2) }, Modifier.weight(1f))
-            NumberField("Due day", dueDay, { dueDay = it.take(2) }, Modifier.weight(1f))
+        TextInput(stringResource(R.string.nickname), nickname, { nickname = it })
+        TextInput(stringResource(R.string.bank), bank, { bank = it })
+        NumberField(stringResource(R.string.last4), last4, { last4 = it })
+        AmountField(stringResource(R.string.credit_limit), limit, { limit = it })
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            NumberField(stringResource(R.string.statement_day), statementDay, { statementDay = it.take(2) }, Modifier.weight(1f))
+            NumberField(stringResource(R.string.due_day), dueDay, { dueDay = it.take(2) }, Modifier.weight(1f))
         }
-        SwitchRow("Active", active) { active = it }
+        SwitchRow(stringResource(R.string.active), active, { active = it })
         rule?.chosenCategories?.let { cr ->
-            SectionTitle("Chosen categories (pick ${cr.count})")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(stringResource(R.string.chosen_categories, cr.count))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 cr.options.forEach { c ->
-                    FilterChip(selected = c in chosen, onClick = {
+                    CbFilterChip(c in chosen, c.label(), {
                         if (c in chosen) chosen.remove(c) else if (chosen.size < cr.count) chosen.add(c)
-                    }, label = { Text(c.label()) })
+                    })
                 }
             }
         }
-        if (selectedCatalog != null) {
-            TextButton(onClick = { nav.navigate(Routes.catalogCard(selectedCatalog.id)) }) { Text("View rules: ${statusLabel(selectedCatalog.status)}") }
-            if (!selectedCatalog.usableForAdvice) {
-                Text("Rules are not verified. Spend and bills are tracked, but this card is left out of advice until you confirm its rules.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { nav.navigate(Routes.confirmRules(selectedCatalog.id)) }) { Text("Confirm rules") }
-            }
+        if (selectedCatalog != null && !selectedCatalog.usableForAdvice) {
+            Text(stringResource(R.string.rules_unverified_body), style = CbType.caption, color = Cb.colors.unlock, modifier = Modifier.padding(top = Space.s))
+            TextLink(stringResource(R.string.confirm_rules), { nav.navigate(Routes.confirmRules(selectedCatalog.id)) }, color = Cb.colors.unlock)
         }
-        SectionTitle("Manual values")
-        Text("These win until the next statement message for this card.", style = MaterialTheme.typography.bodySmall)
-        AmountField("Current balance", balance, { balance = it })
-        AmountField("Amount to pay to avoid interest", toPay, { toPay = it })
-        AmountField("Minimum due", minDue, { minDue = it })
+        SectionHeader(stringResource(R.string.manual_values))
+        Text(stringResource(R.string.manual_values_hint), style = CbType.caption, color = Cb.colors.textSecondary)
+        AmountField(stringResource(R.string.current_balance), balance, { balance = it })
+        AmountField(stringResource(R.string.amount_to_pay), toPay, { toPay = it })
+        AmountField(stringResource(R.string.minimum_due), minDue, { minDue = it })
         if (view?.tracker != null) {
-            AmountField("Cashback posted for ${view.period.start.fmt()} period", posted, { posted = it })
+            AmountField(stringResource(R.string.cashback_posted, view.period.start.fmt()), posted, { posted = it })
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 16.dp)) {
-            Button(onClick = {
+        ButtonRow(Modifier.padding(bottom = Space.xl)) {
+            PrimaryButton(stringResource(R.string.save), {
                 val manualChanged = balance.isNotBlank() || toPay.isNotBlank() || minDue.isNotBlank()
                 val updated = entity.copy(
                     catalogCardId = catalogId,
@@ -336,6 +608,7 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
                     statementDay = statementDay.toIntOrNull()?.coerceIn(1, 31),
                     dueDay = dueDay.toIntOrNull()?.coerceIn(1, 31),
                     isActive = active,
+                    colour = shownColour,
                     chosenCategories = chosen.joinToString(",") { it.name },
                     manualBalanceFils = Amounts.parse(balance)?.let(Money::toFils),
                     manualAmountToPayFils = Amounts.parse(toPay)?.let(Money::toFils),
@@ -344,8 +617,11 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
                 )
                 if (posted.isNotBlank() && view != null) vm.setPosted(id, view.period.start, Amounts.parse(posted))
                 vm.saveCard(updated) { nav.popBackStack() }
-            }) { Text("Save") }
-            if (id != 0L) OutlinedButton(onClick = { vm.deleteCard(entity); nav.popBackStack() }) { Text("Delete") }
+            })
+            if (id != 0L) SecondaryButton(stringResource(R.string.delete), {
+                vm.deleteCard(entity)
+                nav.popBackStack(Routes.CARDS, inclusive = false)
+            })
         }
     }
 }
@@ -363,52 +639,58 @@ fun ConfirmRulesScreen(nav: NavHostController, id: String, vm: AppViewModel = hi
         mutableStateListOf(*rule.tiers.flatMapIndexed { ti, t -> t.rates.mapIndexed { ri, r -> Triple(ti, ri, r.ratePct.toString()) } }.toTypedArray())
     }
     val tierChosen = remember { mutableStateListOf(*rule.tiers.map { it.chosenRatePct?.toString().orEmpty() }.toTypedArray()) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val confirm = com.nikhil914.cashback.app.ui.design.LocalConfirm.current
+    val doneText = stringResource(R.string.rules_confirmed)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Confirm rules", style = MaterialTheme.typography.headlineSmall)
-        Text(card.name)
-        Text(
-            "Check each rate and cap against the bank's key facts statement, fix anything wrong, then tap Confirm.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        AmountField("Minimum monthly spend (blank for none)", minSpend, { minSpend = it })
-        AmountField("Monthly cap (blank for none)", cap, { cap = it })
-        if (rule.chosenCategories != null) AmountField("Cap per chosen category", chosenCap, { chosenCap = it })
-        if (rule.rates.isNotEmpty()) SectionTitle("Rates (% or points per AED 100)")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
+        ScreenTitle(stringResource(R.string.confirm_rules))
+        Text(card.name, style = CbType.bodyStrong, color = Cb.colors.textPrimary)
+        Text(stringResource(R.string.confirm_rules_hint), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.padding(vertical = Space.s))
+        AmountField(stringResource(R.string.min_monthly_spend), minSpend, { minSpend = it })
+        AmountField(stringResource(R.string.monthly_cap), cap, { cap = it })
+        if (rule.chosenCategories != null) AmountField(stringResource(R.string.cap_per_chosen), chosenCap, { chosenCap = it })
+        if (rule.rates.isNotEmpty()) SectionHeader(stringResource(R.string.rates_hint))
         rule.rates.forEachIndexed { i, r ->
             val region = if (r.region.name == "LOCAL") "" else " ${r.region.name.lowercase()}"
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AmountField("${r.category.label()}$region rate", rates[i].first, { v -> rates[i] = v to rates[i].second }, Modifier.weight(1f))
-                AmountField("cap", rates[i].second, { v -> rates[i] = rates[i].first to v }, Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                TextInput("${r.category.label()}$region %", rates[i].first, { v -> rates[i] = v to rates[i].second }, Modifier.weight(1f))
+                AmountField(stringResource(R.string.cap_word), rates[i].second, { v -> rates[i] = rates[i].first to v }, Modifier.weight(1f))
             }
         }
         rule.tiers.forEachIndexed { ti, t ->
-            SectionTitle("Tier from ${Money.of(t.minTotalSpendAed).aedShort()}")
-            if (t.chosenRatePct != null) AmountField("Chosen category rate", tierChosen[ti], { tierChosen[ti] = it })
+            SectionHeader(stringResource(R.string.tier_from, moneyString(Money.of(t.minTotalSpendAed), MoneyMode.WHOLE)))
+            if (t.chosenRatePct != null) TextInput(stringResource(R.string.chosen_rate), tierChosen[ti], { tierChosen[ti] = it })
             t.rates.forEachIndexed { ri, r ->
                 val idx = tierRates.indexOfFirst { it.first == ti && it.second == ri }
-                AmountField("${r.category.label()} rate", tierRates[idx].third, { v -> tierRates[idx] = Triple(ti, ri, v) })
+                TextInput("${r.category.label()} %", tierRates[idx].third, { v -> tierRates[idx] = Triple(ti, ri, v) })
             }
         }
-        Button(modifier = Modifier.padding(top = 16.dp), onClick = {
-            val newRule = rule.copy(
-                minSpend = minSpend.toDoubleOrNull()?.let { amt -> (rule.minSpend ?: com.nikhil914.cashback.engine.model.MinSpend(amt)).copy(amountAed = amt) },
-                overallCapAed = cap.toDoubleOrNull(),
-                chosenCategoryCapAed = chosenCap.toDoubleOrNull() ?: rule.chosenCategoryCapAed,
-                rates = rule.rates.mapIndexed { i, r ->
-                    r.copy(ratePct = rates[i].first.toDoubleOrNull() ?: r.ratePct, capAed = rates[i].second.toDoubleOrNull())
-                },
-                tiers = rule.tiers.mapIndexed { ti, t ->
-                    t.copy(
-                        chosenRatePct = tierChosen[ti].toDoubleOrNull() ?: t.chosenRatePct,
-                        rates = t.rates.mapIndexed { ri, r ->
-                            val v = tierRates.firstOrNull { it.first == ti && it.second == ri }?.third?.toDoubleOrNull()
-                            r.copy(ratePct = v ?: r.ratePct)
-                        },
-                    )
-                },
-            )
-            vm.confirmRules(card.id, newRule) { nav.popBackStack() }
-        }) { Text("Confirm") }
+        ButtonRow(Modifier.padding(bottom = Space.xl)) {
+            PrimaryButton(stringResource(R.string.confirm), {
+                val newRule = rule.copy(
+                    minSpend = minSpend.toDoubleOrNull()?.let { amt -> (rule.minSpend ?: com.nikhil914.cashback.engine.model.MinSpend(amt)).copy(amountAed = amt) },
+                    overallCapAed = cap.toDoubleOrNull(),
+                    chosenCategoryCapAed = chosenCap.toDoubleOrNull() ?: rule.chosenCategoryCapAed,
+                    rates = rule.rates.mapIndexed { i, r ->
+                        r.copy(ratePct = rates[i].first.toDoubleOrNull() ?: r.ratePct, capAed = rates[i].second.toDoubleOrNull())
+                    },
+                    tiers = rule.tiers.mapIndexed { ti, t ->
+                        t.copy(
+                            chosenRatePct = tierChosen[ti].toDoubleOrNull() ?: t.chosenRatePct,
+                            rates = t.rates.mapIndexed { ri, r ->
+                                val v = tierRates.firstOrNull { it.first == ti && it.second == ri }?.third?.toDoubleOrNull()
+                                r.copy(ratePct = v ?: r.ratePct)
+                            },
+                        )
+                    },
+                )
+                vm.confirmRules(card.id, newRule) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                    confirm.show(doneText)
+                    nav.popBackStack()
+                }
+            })
+        }
     }
 }

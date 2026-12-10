@@ -15,8 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,15 +27,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.res.stringResource
+import com.nikhil914.cashback.app.BuildConfig
+import com.nikhil914.cashback.app.R
 import com.nikhil914.cashback.app.Routes
 import com.nikhil914.cashback.app.ui.NumberField
-import com.nikhil914.cashback.app.ui.SectionTitle
 import com.nikhil914.cashback.app.ui.SwitchRow
 import com.nikhil914.cashback.app.ui.TextInput
+import com.nikhil914.cashback.app.ui.ThemeMode
+import com.nikhil914.cashback.app.ui.label
+import com.nikhil914.cashback.app.ui.design.ButtonRow
+import com.nikhil914.cashback.app.ui.design.Cb
+import com.nikhil914.cashback.app.ui.design.CbCard
+import com.nikhil914.cashback.app.ui.design.CbType
+import com.nikhil914.cashback.app.ui.design.ScreenTitle
+import com.nikhil914.cashback.app.ui.design.SecondaryButton
+import com.nikhil914.cashback.app.ui.design.SectionHeader
+import com.nikhil914.cashback.app.ui.design.Segmented
+import com.nikhil914.cashback.app.ui.design.SelectField
+import com.nikhil914.cashback.app.ui.design.Space
+import com.nikhil914.cashback.app.ui.design.TextLink
+import com.nikhil914.cashback.engine.model.Category
 
 @Composable
 fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
@@ -52,6 +70,10 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
     var backupMode by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
     var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
+    val savedText = stringResource(R.string.saved)
+    val backupSaved = stringResource(R.string.backup_saved)
+    val backupFailed = stringResource(R.string.backup_failed)
+    val rescanText = stringResource(R.string.rescan_done)
 
     val importCatalog = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -67,60 +89,99 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
         if (pendingImport != null) backupMode = "import"
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall)
-        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
+        ScreenTitle(stringResource(R.string.settings))
+        message?.let { Text(it, style = CbType.body, color = Cb.colors.action) }
 
-        SectionTitle("Security")
-        SwitchRow("App lock (fingerprint, face or screen lock)", s.appLock) { v -> vm.setSetting { setAppLock(v) } }
-
-        SectionTitle("Card catalog")
-        TextInput("Catalog URL (optional)", url, { url = it })
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.setSetting { setCatalogUrl(url) }; vm.checkCatalog { message = it } }) { Text("Check now") }
-            OutlinedButton(onClick = { importCatalog.launch(arrayOf("application/json", "*/*")) }) { Text("Import file") }
+        SectionHeader(stringResource(R.string.set_security))
+        CbCard {
+            SwitchRow(stringResource(R.string.app_lock), s.appLock, { v -> vm.setSetting { setAppLock(v) } })
         }
 
-        SectionTitle("Capture")
-        TextInput("Bank SMS senders (comma separated)", senders, { senders = it }, singleLine = false)
-        TextButton(onClick = {
-            vm.setSetting { setSenders(senders.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()) }
-            message = "Senders saved"
-        }) { Text("Save senders") }
-        Text("Bank apps read for alerts: ${s.packageAllowlist.joinToString().ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showApps = true }) { Text("Choose bank apps") }
-            OutlinedButton(onClick = { context.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Notification access") }
-        }
-        OutlinedButton(enabled = !scan.running, onClick = { vm.fullScan { n -> message = "Rescan done: $n new items" } }) {
-            Text(if (scan.running) "Scanning ${scan.done}/${scan.total}" else "Rescan inbox")
-        }
-
-        SectionTitle("Credit score")
-        NumberField("Target balance on statement date (% of limit)", target, { target = it.take(3) })
-        TextButton(onClick = { target.toIntOrNull()?.let { v -> vm.setSetting { setCreditTarget(v) } } }) { Text("Save target") }
-
-        SectionTitle("Alerts")
-        SwitchRow("Bill due (5 days and 1 day before)", s.alertBills) { v -> vm.setSetting { setAlert("bills", v) } }
-        SwitchRow("Statement date (3 days before)", s.alertStatementDate) { v -> vm.setSetting { setAlert("statement", v) } }
-        SwitchRow("Below minimum spend near month end", s.alertMinSpend) { v -> vm.setSetting { setAlert("min", v) } }
-        SwitchRow("Cap reached", s.alertCapReached) { v -> vm.setSetting { setAlert("cap", v) } }
-        SwitchRow("Offer ending", s.alertOffers) { v -> vm.setSetting { setAlert("offers", v) } }
-        SwitchRow("Card rules changed", s.alertRulesChanged) { v -> vm.setSetting { setAlert("rules", v) } }
-        SwitchRow("Annual fee due", s.alertAnnualFee) { v -> vm.setSetting { setAlert("fee", v) } }
-
-        SectionTitle("Backup")
-        Text("Encrypted with a passphrase you choose. Keep the passphrase; it cannot be recovered.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { exportBackup.launch("cashback-backup.cbk") }) { Text("Export") }
-            OutlinedButton(onClick = { importBackup.launch(arrayOf("*/*")) }) { Text("Restore") }
+        SectionHeader(stringResource(R.string.set_capture))
+        CbCard {
+            TextInput(stringResource(R.string.sms_senders), senders, { senders = it }, singleLine = false)
+            TextLink(stringResource(R.string.save_senders), {
+                vm.setSetting { setSenders(senders.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()) }
+                message = savedText
+            })
+            Text(stringResource(R.string.bank_apps_read, s.packageAllowlist.joinToString().ifBlank { "-" }), style = CbType.caption, color = Cb.colors.textSecondary)
+            ButtonRow {
+                SecondaryButton(stringResource(R.string.choose_bank_apps), { showApps = true })
+                SecondaryButton(stringResource(R.string.notification_access), { context.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+            }
+            ButtonRow {
+                SecondaryButton(
+                    if (scan.running) stringResource(R.string.scanning_progress, scan.done, scan.total) else stringResource(R.string.rescan_inbox),
+                    { vm.fullScan { n -> message = rescanText.format(n) } },
+                    enabled = !scan.running,
+                )
+            }
         }
 
-        SectionTitle("Debug")
-        TextButton(onClick = { nav.navigate(Routes.WAKES) }) { Text("Wake-up log") }
-        TextButton(onClick = {
-            context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-        }) { Text("App info") }
+        SectionHeader(stringResource(R.string.set_alerts))
+        CbCard {
+            SwitchRow(stringResource(R.string.alert_post_purchase), ui.postPurchaseNote, { v -> vm.setUi { setPostPurchaseNote(v) } }, caption = stringResource(R.string.alert_post_purchase_caption))
+            SwitchRow(stringResource(R.string.alert_bills), s.alertBills, { v -> vm.setSetting { setAlert("bills", v) } })
+            SwitchRow(stringResource(R.string.alert_statement), s.alertStatementDate, { v -> vm.setSetting { setAlert("statement", v) } })
+            SwitchRow(stringResource(R.string.alert_min), s.alertMinSpend, { v -> vm.setSetting { setAlert("min", v) } })
+            SwitchRow(stringResource(R.string.alert_cap), s.alertCapReached, { v -> vm.setSetting { setAlert("cap", v) } })
+            SwitchRow(stringResource(R.string.alert_offers), s.alertOffers, { v -> vm.setSetting { setAlert("offers", v) } })
+            SwitchRow(stringResource(R.string.alert_rules), s.alertRulesChanged, { v -> vm.setSetting { setAlert("rules", v) } })
+            SwitchRow(stringResource(R.string.alert_fee), s.alertAnnualFee, { v -> vm.setSetting { setAlert("fee", v) } })
+            NumberField(stringResource(R.string.credit_target), target, { target = it.take(3) })
+            TextLink(stringResource(R.string.save_target), { target.toIntOrNull()?.let { v -> vm.setSetting { setCreditTarget(v) }; message = savedText } })
+        }
+
+        SectionHeader(stringResource(R.string.set_data))
+        CbCard {
+            Text(stringResource(R.string.backup_hint), style = CbType.caption, color = Cb.colors.textSecondary)
+            ButtonRow {
+                SecondaryButton(stringResource(R.string.export), { exportBackup.launch("cashback-backup.cbk") })
+                SecondaryButton(stringResource(R.string.restore), { importBackup.launch(arrayOf("*/*")) })
+            }
+        }
+
+        SectionHeader(stringResource(R.string.set_catalog))
+        CbCard {
+            TextInput(stringResource(R.string.catalog_url), url, { url = it })
+            ButtonRow {
+                SecondaryButton(stringResource(R.string.check_now), { vm.setSetting { setCatalogUrl(url) }; vm.checkCatalog { message = it } })
+                SecondaryButton(stringResource(R.string.import_file), { importCatalog.launch(arrayOf("application/json", "*/*")) })
+            }
+        }
+
+        SectionHeader(stringResource(R.string.set_appearance))
+        CbCard {
+            Text(stringResource(R.string.theme), style = CbType.label, color = Cb.colors.textSecondary)
+            Segmented(
+                listOf(ThemeMode.DARK to stringResource(R.string.theme_dark), ThemeMode.LIGHT to stringResource(R.string.theme_light), ThemeMode.SYSTEM to stringResource(R.string.theme_system)),
+                ui.theme,
+                { m -> vm.setUi { setTheme(m) } },
+            )
+            SwitchRow(stringResource(R.string.reduce_motion), ui.reduceMotion, { v -> vm.setUi { setReduceMotion(v) } })
+            Text(stringResource(R.string.pay_with_tiles), style = CbType.label, color = Cb.colors.textSecondary, modifier = Modifier.padding(top = Space.s))
+            ui.payWith.forEachIndexed { i, cat ->
+                SelectField(stringResource(R.string.tile_n, i + 1), Category.entries.map { it to it.label() }, cat, { c ->
+                    val list = ui.payWith.toMutableList()
+                    val other = list.indexOf(c)
+                    if (other >= 0) list[other] = cat
+                    list[i] = c
+                    vm.setUi { setPayWith(list) }
+                })
+            }
+        }
+
+        SectionHeader(stringResource(R.string.set_debug))
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(bottom = Space.xl)) {
+            LinkRow(Icons.Filled.History, stringResource(R.string.wake_log)) { nav.navigate(Routes.WAKES) }
+            LinkRow(Icons.Filled.Refresh, stringResource(R.string.run_setup_again)) { nav.navigate(Routes.ONBOARDING) }
+            LinkRow(Icons.Filled.Info, stringResource(R.string.app_info)) {
+                context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }
+            if (BuildConfig.DEBUG) LinkRow(Icons.Filled.Palette, stringResource(R.string.design_gallery)) { nav.navigate(Routes.GALLERY) }
+        }
     }
 
     if (showApps) {
@@ -133,8 +194,9 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
         }
         var chosen by remember { mutableStateOf(s.packageAllowlist) }
         AlertDialog(
+            containerColor = Cb.colors.surface1,
             onDismissRequest = { showApps = false },
-            title = { Text("Bank apps") },
+            title = { Text(stringResource(R.string.bank_apps)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     apps.forEach { (pkg, label) ->
@@ -150,19 +212,20 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                     val v = chosen
                     vm.setSetting { setPackages(v) }
                     showApps = false
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.save)) }
             },
-            dismissButton = { TextButton(onClick = { showApps = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showApps = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     backupMode?.let { mode ->
         var pass by remember { mutableStateOf("") }
         AlertDialog(
+            containerColor = Cb.colors.surface1,
             onDismissRequest = { backupMode = null },
-            title = { Text(if (mode == "export") "Backup passphrase" else "Passphrase for this backup") },
+            title = { Text(stringResource(if (mode == "export") R.string.backup_passphrase else R.string.restore_passphrase)) },
             text = {
-                OutlinedTextField(pass, { pass = it }, label = { Text("Passphrase") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                OutlinedTextField(pass, { pass = it }, label = { Text(stringResource(R.string.passphrase)) }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
             },
             confirmButton = {
                 TextButton(enabled = pass.length >= 8, onClick = {
@@ -172,18 +235,18 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                         vm.exportBackup(chars) { bytes ->
                             if (bytes != null && uri != null) {
                                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                                message = "Backup saved"
+                                message = backupSaved
                             } else {
-                                message = "Backup failed"
+                                message = backupFailed
                             }
                         }
                     } else {
                         pendingImport?.let { data -> vm.importBackup(data, chars) { message = it } }
                     }
                     backupMode = null
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.ok)) }
             },
-            dismissButton = { TextButton(onClick = { backupMode = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { backupMode = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

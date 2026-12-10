@@ -165,3 +165,14 @@ data class RuleOverrideEntity(
     val status: String,
     val updatedAt: Long,
 )
+
+/** A category a model gave a merchant. User corrections in merchant_override always win over it. */
+@Serializable
+@Entity(tableName = "ai_label")
+data class AiLabelEntity(
+    @PrimaryKey val normalisedName: String,
+    val category: String,
+    /** NANO or CLOUD. */
+    val source: String,
+    val createdAt: Long,
+)

@@ -217,6 +217,27 @@ interface MiscDao {
     @Query("DELETE FROM rule_override WHERE catalogCardId = :id")
     suspend fun deleteRuleOverride(id: String)
 
+    @Query("SELECT * FROM ai_label")
+    suspend fun aiLabels(): List<AiLabelEntity>
+
+    @Upsert
+    suspend fun upsertAiLabels(items: List<AiLabelEntity>)
+
+    @Query("SELECT merchantName AS name, category, COUNT(*) AS n FROM txn WHERE merchantName IS NOT NULL AND category != 'OTHER' AND needsReview = 0 AND excluded = 0 GROUP BY merchantName, category")
+    suspend fun merchantCategoryCounts(): List<MerchantCategoryCount>
+
+    @Query("SELECT merchantName FROM txn WHERE merchantName IS NOT NULL AND category = 'OTHER' AND type = 'PURCHASE' AND merchantName NOT IN (SELECT normalisedName FROM merchant_override) AND merchantName NOT IN (SELECT normalisedName FROM ai_label) GROUP BY merchantName ORDER BY MAX(timestamp) DESC LIMIT :limit")
+    suspend fun uncategorisedMerchants(limit: Int): List<String>
+
+    @Query("UPDATE txn SET category = :category WHERE merchantName = :name AND category = 'OTHER'")
+    suspend fun fillCategory(name: String, category: String)
+
+    @Query("SELECT * FROM raw_message WHERE parsedStatus IN ('IGNORED', 'REVIEW') AND body IS NOT NULL AND receivedAt > :since ORDER BY receivedAt DESC LIMIT :limit")
+    suspend fun unparsedSince(since: Long, limit: Int): List<RawMessageEntity>
+
+    @Query("UPDATE raw_message SET parsedStatus = :status WHERE id = :id")
+    suspend fun setRawStatus(id: Long, status: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertOverrides(items: List<MerchantOverrideEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTemplates(items: List<UserTemplateEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRuleOverrides(items: List<RuleOverrideEntity>)
@@ -224,3 +245,5 @@ interface MiscDao {
     @Query("DELETE FROM user_template") suspend fun clearTemplates()
     @Query("DELETE FROM rule_override") suspend fun clearRuleOverrides()
 }
+
+data class MerchantCategoryCount(val name: String, val category: String, val n: Int)

@@ -88,6 +88,8 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)
     implementation(libs.biometric)
+    implementation(libs.mlkit.genai.prompt)
+    implementation(libs.okhttp)
 
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)

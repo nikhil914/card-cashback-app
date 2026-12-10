@@ -358,6 +358,7 @@ fun QuickAddSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             merchant = it
             if (it.length >= 3) vm.guessCategory(it).takeIf { c -> c != Category.OTHER }?.let { c -> category = c }
         })
+        CategorySuggestions(vm, merchant, category) { category = it }
         SelectField(stringResource(R.string.filter_category), Category.entries.map { it to it.label() }, category, { category = it })
         SelectField(stringResource(R.string.filter_card), cards.map { it.id to it.nickname }, cardId, { cardId = it; cardTouched = true })
     }
@@ -418,6 +419,7 @@ fun TransactionEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = h
             merchant = it
             if (id == 0L && it.length >= 3) vm.guessCategory(it).takeIf { c -> c != Category.OTHER }?.let { c -> category = c }
         })
+        CategorySuggestions(vm, merchant, category) { category = it }
         SelectField(stringResource(R.string.filter_card), cards.map { it.id to it.nickname }, cardId, { cardId = it })
         SelectField(stringResource(R.string.filter_category), Category.entries.map { it to it.label() }, category, { category = it })
         SelectField(stringResource(R.string.where), listOf(Region.LOCAL to stringResource(R.string.region_uae), Region.INTERNATIONAL to stringResource(R.string.region_abroad), Region.EU to stringResource(R.string.region_eu)), region, { region = it })
@@ -451,5 +453,17 @@ fun TransactionEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = h
             })
             entity?.let { e -> SecondaryButton(stringResource(R.string.delete), { vm.deleteTransaction(e); nav.popBackStack() }) }
         }
+    }
+}
+
+/** One-tap chips with the learner's three most likely categories for the merchant typed. */
+@Composable
+private fun CategorySuggestions(vm: AppViewModel, merchant: String, selected: Category, onPick: (Category) -> Unit) {
+    if (merchant.length < 3) return
+    val alts = remember(merchant) { vm.categoryGuess(merchant).alternatives.filter { it != Category.OTHER } }
+    if (alts.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.suggested_categories), style = CbType.caption, color = Cb.colors.textSecondary)
+        alts.forEach { c -> CbFilterChip(c == selected, c.label(), { onPick(c) }) }
     }
 }

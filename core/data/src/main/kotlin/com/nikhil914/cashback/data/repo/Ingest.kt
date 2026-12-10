@@ -30,6 +30,30 @@ import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** What a model read from one message. */
+sealed interface AiRead {
+    data class Spend(
+        val amount: BigDecimal,
+        val currency: String,
+        val merchant: String?,
+        val last4: String?,
+        val refund: Boolean,
+    ) : AiRead
+
+    data class Offer(
+        val merchant: String?,
+        /** CASHBACK, PERCENT_OFF or FIXED, as the offer parser uses. */
+        val type: String,
+        val value: String?,
+        val bank: String?,
+        val promoCode: String?,
+        val minSpendAed: BigDecimal?,
+        val endDate: java.time.LocalDate?,
+    ) : AiRead
+
+    data object Nothing : AiRead
+}
+
 enum class IngestResult { DUPLICATE, TRANSACTION, PAYMENT, STATEMENT, OFFER, REVIEW, IGNORED }
 
 /** Emits whenever captured data changes, so the widget and alerts can refresh without polling. */
@@ -51,22 +75,21 @@ class Ingest @Inject constructor(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val bus: ChangeBus,
+    private val brain: CategoryBrain,
 ) {
     private val lock = Mutex()
     @Volatile private var parser: SmsParser? = null
-    @Volatile private var overrides: Map<String, Category>? = null
 
     suspend fun reloadTemplates() {
         val extra = db.misc().templates().mapNotNull { runCatching { Templates.decode("[${it.json}]").first() }.getOrNull() }
         parser = SmsParser.bundled(extra)
     }
 
-    suspend fun reloadOverrides() {
-        overrides = db.misc().overrides().associate { it.normalisedName to Category.valueOf(it.category) }
+    fun reloadOverrides() {
+        brain.invalidate()
     }
 
     private suspend fun parser(): SmsParser = parser ?: run { reloadTemplates(); parser!! }
-    private suspend fun overrides(): Map<String, Category> = overrides ?: run { reloadOverrides(); overrides!! }
 
     fun hash(sender: String, body: String, receivedAt: Long): String {
         val minute = receivedAt / 60_000
@@ -105,6 +128,56 @@ class Ingest @Inject constructor(
         result
     }
 
+    /**
+     * Stores what a model read from a message the templates could not parse. The spend is left for the
+     * user to confirm, so a misread never changes cashback totals on its own.
+     */
+    suspend fun storeAiRead(raw: RawMessageEntity, read: AiRead): IngestResult = lock.withLock {
+        db.withTransaction {
+            val r = when (read) {
+                is AiRead.Spend -> {
+                    if (db.transactions().countByHash(raw.hash) > 0) return@withTransaction IngestResult.DUPLICATE
+                    val card = read.last4?.let { l4 -> db.cards().all().firstOrNull { it.last4 == l4 } }
+                    val n = read.merchant?.let(Merchants::normalise)
+                    val cur = read.currency.uppercase()
+                    val aed = if (cur == "AED") read.amount else Fx.toAedEstimate(read.amount, cur) ?: read.amount
+                    db.transactions().insert(
+                        TransactionEntity(
+                            userCardId = card?.id, amountFils = Money.toFils(if (read.refund) aed.negate() else aed), currency = cur,
+                            originalAmount = read.amount.toPlainString(), amountAedSource = if (cur == "AED") "SMS" else "ESTIMATE",
+                            merchantRaw = read.merchant, merchantName = n?.name,
+                            category = n?.let { brain.categoryFor(it.name).name } ?: Category.OTHER.name,
+                            region = Merchants.region(cur, n?.countryCode).name, timestamp = raw.receivedAt, source = raw.source,
+                            rawTextHash = raw.hash, type = if (read.refund) "REFUND" else "PURCHASE", confirmed = false,
+                            needsReview = true, note = "Read by on-device AI from ${raw.sender}",
+                        ),
+                    )
+                    IngestResult.REVIEW
+                }
+                is AiRead.Offer -> {
+                    val at = Instant.ofEpochMilli(raw.receivedAt)
+                    val key = "ai:" + raw.hash
+                    if (db.offers().byKey(key) == null) {
+                        val bank = read.bank?.let(::normaliseBank)
+                        db.offers().insert(
+                            OfferEntity(
+                                sender = raw.sender, merchant = read.merchant, offerType = read.type, value = read.value,
+                                cardOrBank = bank, promoCode = read.promoCode, minSpendFils = read.minSpendAed?.let(Money::toFils),
+                                startDate = Periods.localDate(at).toEpochDay(), endDate = read.endDate?.toEpochDay(),
+                                rawText = raw.body.orEmpty(), linkedUserCardId = bank?.let { db.cards().byBank(it).firstOrNull()?.id },
+                                dedupKey = key,
+                            ),
+                        )
+                    }
+                    IngestResult.OFFER
+                }
+                AiRead.Nothing -> IngestResult.IGNORED
+            }
+            db.misc().setRawStatus(raw.id, if (r == IngestResult.IGNORED) "AI_IGNORED" else "AI_" + r.name)
+            r
+        }.also { if (it != IngestResult.IGNORED) bus.notify(it.name) }
+    }
+
     suspend fun senderAllowlist(): Set<String> = settings.current().senderAllowlist
 
     private suspend fun isPromo(sender: String): Boolean =
@@ -136,7 +209,7 @@ class Ingest @Inject constructor(
                 userCardId = card?.id, amountFils = Money.toFils(amountAed), currency = c.currency,
                 originalAmount = c.amount.toPlainString(), amountAedSource = if (c.currency == "AED") "SMS" else "ESTIMATE",
                 merchantRaw = c.merchant, merchantName = n?.name,
-                category = n?.let { Merchants.categoryFor(it.name, overrides()).name } ?: Category.OTHER.name,
+                category = n?.let { brain.categoryFor(it.name).name } ?: Category.OTHER.name,
                 region = Merchants.region(c.currency, n?.countryCode).name, timestamp = receivedAt, source = source,
                 rawTextHash = h, type = if (c.looksLikeRefund) "REFUND" else "PURCHASE", confirmed = false, needsReview = true,
                 note = "From $sender",
@@ -201,7 +274,7 @@ class Ingest @Inject constructor(
             detectPayment(card, amountAed, p.available!!, at)
         }
         val n = p.merchant?.let(Merchants::normalise)
-        val category = n?.let { Merchants.categoryFor(it.name, overrides()) } ?: Category.OTHER
+        val category = n?.let { brain.categoryFor(it.name) } ?: Category.OTHER
         db.transactions().insert(
             TransactionEntity(
                 userCardId = card?.id, amountFils = Money.toFils(if (p.type == MessageType.REFUND) amountAed.negate() else amountAed),

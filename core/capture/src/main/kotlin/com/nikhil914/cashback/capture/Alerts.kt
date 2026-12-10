@@ -6,6 +6,7 @@ import com.nikhil914.cashback.data.db.OfferEntity
 import com.nikhil914.cashback.engine.BillState
 import com.nikhil914.cashback.engine.Bills
 import com.nikhil914.cashback.engine.Money
+import com.nikhil914.cashback.engine.Nudges
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -57,6 +58,11 @@ object AlertPlanner {
                         "min-${c.entity.id}-${c.period.start}", "spend", "${c.name}: ${Money.formatShort(t.moreToUnlock)} to unlock",
                         "Spend ${Money.formatShort(t.moreToUnlock)} more by ${c.period.lastDay.format(dayFmt)} or this month earns nothing.",
                     )
+                }
+                // Early heads-up: close to unlocking the minimum, or close to the cap.
+                for (n in Nudges.thresholds(c.entity.id, c.name, c.period.start.toString(), t)) {
+                    val on = if (n.key.startsWith("near-min")) settings.alertMinSpend else settings.alertCapReached
+                    if (on) out += Alert(n.key, "spend", n.title, n.text)
                 }
                 if (settings.alertCapReached && t.capLeftAed != null && t.capLeftAed!!.signum() == 0) {
                     out += Alert(

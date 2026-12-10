@@ -120,7 +120,7 @@ class SmartAssist @Inject constructor(
         val q = question.trim()
         if (q.isEmpty()) return null
         val plain = AiPrompts.parseQuestion(q)
-        val useModel = prefs.current().onDeviceAi && nano.ready && (plain.merchant == null || plain.merchant.split(' ').size > 3)
+        val useModel = prefs.current().onDeviceAi && nano.ready && plain.merchant.let { m -> m == null || m.split(' ').size > 3 }
         val fromModel = if (useModel) AiPrompts.parseQuestionAnswer(nano.ask(AiPrompts.questionPrompt(q), 80)) else null
         val merchant = fromModel?.merchant ?: plain.merchant
         val amount = plain.amount ?: fromModel?.amount ?: DEFAULT_AMOUNT

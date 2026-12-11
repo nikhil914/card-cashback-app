@@ -60,6 +60,22 @@ object Banks {
         bank to Regex(names.joinToString("|", prefix = "(?<![A-Z0-9])(?:", postfix = ")(?![A-Z0-9])") { n -> n.split(' ').joinToString("\\s*") { Regex.escape(it) } })
     }
 
+    /**
+     * SMS sender IDs UAE banks use for card alerts, on top of the senders the user lists in settings, so a
+     * card at another bank is read without a settings change. Matched at the start of the sender only, since
+     * several are short.
+     */
+    val KNOWN_SENDERS: List<String> = listOf(
+        "FAB", "ADCB", "EmiratesNBD", "ENBD", "RAKBANK", "RAKBNK", "AlHilal", "AHB", "Mashreq", "HSBC", "ADIB", "DIB",
+        "EIB", "EmiratesIslamic", "Citibank", "CITI", "StanChart", "SCB", "CBD", "NBF", "SIB", "AjmanBank",
+        "LIV", "Wio", "Deem", "CBI", "UAB",
+    )
+
+    fun isKnownSender(sender: String): Boolean {
+        val s = sender.trim().uppercase()
+        return KNOWN_SENDERS.any { s.startsWith(it.uppercase()) }
+    }
+
     /** First bank named in [text], by word. */
     fun inText(text: String): String? {
         val up = text.uppercase()

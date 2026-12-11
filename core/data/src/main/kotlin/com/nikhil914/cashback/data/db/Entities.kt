@@ -148,7 +148,7 @@ data class RawMessageEntity(
     val sender: String,
     val body: String?,
     val receivedAt: Long,
-    /** PARSED, OFFER, REVIEW, IGNORED. */
+    /** PARSED, OFFER, REVIEW, IGNORED, CLOSURE or DUPLICATE (the same spend came from another sender). */
     val parsedStatus: String,
     val source: String,
 )

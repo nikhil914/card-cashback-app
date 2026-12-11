@@ -13,24 +13,51 @@ data class GenericCandidate(
 
 /** Fallback for messages no template matches but that look like card transactions. */
 object GenericExtractor {
-    private val money = Regex("""\b([A-Z]{3})\s?([\d][\d,]*(?:\.\d{1,2})?)\b""")
+    private val money = Regex("""\b([A-Z]{3})\.?\s?([\d][\d,]*(?:\.\d{1,2})?)\b""")
     private val moneyAfter = Regex("""\b([\d][\d,.]*\d)\s?([A-Z]{3})\b""")
-    private val card = Regex("""(?i)(?:card|ending|no\.?)\D{0,20}?[Xx*]*(\d{4})\b""")
+    /** "Dhs 25", "DH25.00" and lower-case "aed 25" all mean dirhams. */
+    private val dirhams = Regex("""(?i)\b(?:AED|Dhs?)\.?\s?([\d][\d,]*(?:\.\d{1,2})?)\b""")
+    private val card = Regex("""(?i)(?:card|ending|no\.?)\D{0,20}?[Xx*•]*(\d{4})\b""")
+    /** Masked numbers with no "card" word, as wallet apps show them: "Visa •••• 1234", "XXXX1234". */
+    private val masked = Regex("""(?:[•*Xx·]{2,}|\.{3,})\s?(\d{4})\b""")
     private val merchant = Regex("""(?i)\b(?:at|to)\s+([A-Z0-9][A-Z0-9 &'.*\-/]{2,40}?)(?:[.,]|\s+on\s|\s+with\s|$)""")
+    private val spendWord = Regex(
+        """(?i)\b(purchase[ds]?|spent|spend|used|debited|charged|paid|payment of|transaction|txn|withdrawn|withdrawal|""" +
+            """authori[sz]ed|refund(?:ed)?|reversal|credited back|tap(?:ped)?|contactless)\b""",
+    )
+
+    /** Messages that mention a card and an amount but are not a completed spend. */
+    private val notSpend = Regex(
+        """(?i)\bOTP\b|one.?time.?pass|verification code|\bdeclined\b|\bfailed\b|not (?:been )?(?:successful|approved|processed)|""" +
+            """unsuccessful|insufficient|could not be|was not completed|\bminimum (?:amount )?due\b|\btotal (?:amount )?due\b|""" +
+            """statement (?:is ready|generated|date)|\bdue date\b""",
+    )
+
+    /** Promotion words. A message with these and no spend word is an offer, not a transaction. */
+    private val promo = Regex(
+        """(?i)\d+\s?%\s?(?:off|cash ?back|discount)|\bcash ?back\b|\bpromo ?code\b|\buse code\b|\boffer\b|\bvalid (?:till|until)\b|""" +
+            """\bwin\b|\bapply now\b|\bT&Cs? apply\b|\benjoy\b|\bpre-?approved\b""",
+    )
+
     private val currencies = setOf(
         "AED", "USD", "EUR", "GBP", "INR", "SAR", "QAR", "OMR", "BHD", "KWD", "PKR", "PHP", "EGP", "GEL", "TRY", "THB",
-        "SGD", "JPY", "CNY", "CHF", "AUD", "CAD", "LKR", "NPR", "MYR", "IDR",
+        "SGD", "JPY", "CNY", "CHF", "AUD", "CAD", "LKR", "NPR", "MYR", "IDR", "HKD", "KRW", "ZAR", "NZD", "SEK", "NOK",
+        "DKK", "PLN", "CZK", "HUF", "RUB", "MAD", "JOD", "BDT", "VND", "MXN", "BRL",
     )
 
     fun extract(body: String): GenericCandidate? {
-        val text = body.replace('\n', ' ')
+        val text = body.replace('\u00A0', ' ').replace(Regex("""\s+"""), " ").trim()
+        if (notSpend.containsMatchIn(text)) return null
+        if (promo.containsMatchIn(text) && !spendWord.containsMatchIn(text)) return null
         val (cur, amt) = money.findAll(text).firstOrNull { it.groupValues[1] in currencies }
             ?.let { it.groupValues[1] to it.groupValues[2] }
             ?: moneyAfter.findAll(text).firstOrNull { it.groupValues[2] in currencies }
                 ?.let { it.groupValues[2] to it.groupValues[1] }
+            ?: dirhams.find(text)?.let { "AED" to it.groupValues[1] }
             ?: return null
         val amount = Amounts.parse(amt) ?: return null
-        val last4 = card.find(text)?.groupValues?.get(1)
+        if (amount.signum() <= 0) return null
+        val last4 = card.find(text)?.groupValues?.get(1) ?: masked.find(text)?.groupValues?.get(1)
         if (last4 == null && !text.contains("card", ignoreCase = true)) return null
         val lower = text.lowercase()
         return GenericCandidate(
@@ -41,6 +68,15 @@ object GenericExtractor {
             looksLikePayment = lower.contains("payment") && (lower.contains("towards") || lower.contains("received") || lower.contains("against")),
             looksLikeRefund = lower.contains("refund") || lower.contains("reversal") || lower.contains("credited back"),
         )
+    }
+
+    /**
+     * Cheap check run on messages from senders and apps that are not on the bank lists: does this look like a
+     * card spend at all? Only messages that pass are parsed and stored, for the user to confirm.
+     */
+    fun looksLikeCardSpend(body: String): Boolean {
+        val c = extract(body) ?: return false
+        return !c.looksLikePayment && (c.last4 != null || spendWord.containsMatchIn(body))
     }
 
     /**

@@ -29,7 +29,7 @@ data class ScanProgress(
 
 /**
  * Reads the SMS inbox with a cursor, filtered to bank and AD- senders in SQL.
- * Full scan at onboarding or on "Rescan"; otherwise only messages newer than the last scan.
+ * Full scan (last year) at onboarding or on "Rescan"; otherwise only messages newer than the last scan.
  */
 @Singleton
 class InboxScanner @Inject constructor(
@@ -46,7 +46,8 @@ class InboxScanner @Inject constructor(
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-    suspend fun fullScan(): Int = scan(since = 0L, kind = "SCAN_FULL")
+    /** Reads the last year only: older messages add no cards, so reading them costs battery for nothing. */
+    suspend fun fullScan(): Int = scan(since = System.currentTimeMillis() - Ingest.YEAR_MS, kind = "SCAN_FULL")
 
     suspend fun catchUp(kind: String = "SCAN_CATCHUP"): Int {
         val since = settings.current().lastScanAt
@@ -93,6 +94,7 @@ class InboxScanner @Inject constructor(
             }
         }
         _progress.value = ScanProgress(false, processed, processed, found)
+        runCatching { ingest.setAsideStaleCards() }
         settings.setLastScan(maxOf(newest, settings.current().lastScanAt))
         wakeLog.record(kind, "$processed read, $found new", started)
         if (found > 0) bus.notify("SCAN")

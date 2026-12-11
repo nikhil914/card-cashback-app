@@ -38,6 +38,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.res.stringResource
 import com.nikhil914.cashback.app.BuildConfig
 import com.nikhil914.cashback.app.R
+import com.nikhil914.cashback.app.update.UpdateViewModel
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import com.nikhil914.cashback.app.Routes
 import com.nikhil914.cashback.app.ui.NumberField
 import com.nikhil914.cashback.app.ui.SwitchRow
@@ -58,11 +61,16 @@ import com.nikhil914.cashback.app.ui.design.TextLink
 import com.nikhil914.cashback.engine.model.Category
 
 @Composable
-fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
+fun SettingsScreen(
+    nav: NavHostController,
+    vm: AppViewModel = hiltViewModel(),
+    updates: UpdateViewModel = hiltViewModel(LocalActivity.current as ComponentActivity),
+) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val scan by vm.scanProgress.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
+    var updateNote by remember { mutableStateOf<Int?>(null) }
     var url by remember(s.catalogUrl) { mutableStateOf(s.catalogUrl) }
     var senders by remember(s.senderAllowlist) { mutableStateOf(s.senderAllowlist.sorted().joinToString(", ")) }
     var target by remember(s.creditTargetPct) { mutableStateOf(s.creditTargetPct.toString()) }
@@ -189,6 +197,15 @@ fun SettingsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                     list[i] = c
                     vm.setUi { setPayWith(list) }
                 })
+            }
+        }
+
+        SectionHeader(stringResource(R.string.set_updates))
+        CbCard {
+            Text(stringResource(R.string.app_version, updates.currentVersion), style = CbType.body, color = Cb.colors.textPrimary)
+            updateNote?.let { Text(stringResource(it), style = CbType.caption, color = Cb.colors.textSecondary) }
+            ButtonRow {
+                SecondaryButton(stringResource(R.string.check_updates), { updateNote = null; updates.checkNow { res -> updateNote = res } })
             }
         }
 

@@ -37,8 +37,12 @@ object CardPhotos {
     fun has(context: Context, id: Long) = id != 0L && file(context, id).exists()
 
     suspend fun save(context: Context, id: Long, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching { decode(context, uri) }.map { saveBitmap(context, id, it) }.getOrDefault(false)
+    }
+
+    /** Saves an already decoded photo, such as a scan with the card number covered. */
+    suspend fun saveBitmap(context: Context, id: Long, src: Bitmap): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val src = decode(context, uri)
             val cropped = cropToCard(src)
             val scaled = if (cropped.width > MAX_WIDTH) {
                 Bitmap.createScaledBitmap(cropped, MAX_WIDTH, (MAX_WIDTH / RATIO).roundToInt(), true)
@@ -63,7 +67,7 @@ object CardPhotos {
         BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { synchronized(cache) { cache[key] = it } }
     }
 
-    private fun decode(context: Context, uri: Uri): Bitmap =
+    fun decode(context: Context, uri: Uri): Bitmap =
         if (Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

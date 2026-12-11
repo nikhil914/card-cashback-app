@@ -13,11 +13,14 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.nikhil914.cashback.data.db.AppDatabase
+import com.nikhil914.cashback.data.repo.AppUpdates
 import com.nikhil914.cashback.data.repo.CatalogRepository
 import com.nikhil914.cashback.data.repo.CatalogUpdate
 import com.nikhil914.cashback.data.repo.ChangeBus
+import com.nikhil914.cashback.data.repo.Ingest
 import com.nikhil914.cashback.data.repo.Portfolio
 import com.nikhil914.cashback.data.repo.SettingsRepository
+import com.nikhil914.cashback.data.repo.UpdateCheck
 import com.nikhil914.cashback.data.repo.WakeLog
 import com.nikhil914.cashback.engine.DUBAI
 import dagger.assisted.Assisted
@@ -28,8 +31,8 @@ import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * The only periodic job: SMS catch-up, offer expiry, today's reminders and a weekly catalog check
- * on unmetered networks.
+ * The only periodic job: SMS catch-up, offer expiry, setting aside quiet cards, today's reminders,
+ * an app update check and a weekly catalog check on unmetered networks.
  */
 @HiltWorker
 class DailyWorker @AssistedInject constructor(
@@ -42,6 +45,7 @@ class DailyWorker @AssistedInject constructor(
     private val wakeLog: WakeLog,
     private val notifier: Notifier,
     private val bus: ChangeBus,
+    private val updates: AppUpdates,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -51,6 +55,7 @@ class DailyWorker @AssistedInject constructor(
         val today = LocalDate.now(DUBAI)
         notes += "expired ${db.offers().expire(today.toEpochDay())}"
         db.misc().clearOldBodies(System.currentTimeMillis() - 90L * 86_400_000)
+        notes += "set aside ${db.cards().setAsideStale(started - Ingest.YEAR_MS)}"
 
         val s = settings.current()
         if (s.catalogUrl.isNotBlank() && started - s.lastCatalogCheck > 7L * 86_400_000 && unmetered()) {
@@ -65,6 +70,13 @@ class DailyWorker @AssistedInject constructor(
                         Alert("rules-${r.version}", "catalog", "Card rules changed", "New rules for ${changed.size} of your cards. Check them in Cards."),
                     )
                 }
+            }
+        }
+        runCatching {
+            val u = updates.check()
+            notes += "update ${u::class.simpleName}"
+            if (u is UpdateCheck.Available) {
+                notifier.show(Alert("update-${u.update.tag}", "updates", "Update available", "Version ${u.update.version} is ready to install."))
             }
         }
         Scheduler.scheduleReminders(applicationContext)

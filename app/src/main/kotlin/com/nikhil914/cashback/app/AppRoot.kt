@@ -65,6 +65,8 @@ import com.nikhil914.cashback.app.screens.TransactionEditScreen
 import com.nikhil914.cashback.app.screens.WakeLogScreen
 import com.nikhil914.cashback.app.screens.WhichCardSheet
 import com.nikhil914.cashback.app.ui.LocalReduceMotion
+import com.nikhil914.cashback.app.update.UpdatePrompt
+import com.nikhil914.cashback.app.update.UpdateViewModel
 import com.nikhil914.cashback.app.ui.design.Cb
 import com.nikhil914.cashback.app.ui.design.CbType
 import com.nikhil914.cashback.app.ui.design.ConfirmMoment
@@ -117,12 +119,18 @@ private val tabs = listOf(
 )
 
 @Composable
-fun AppRoot(link: Uri?, onLinkHandled: () -> Unit, vm: MainViewModel = hiltViewModel()) {
+fun AppRoot(
+    link: Uri?,
+    onLinkHandled: () -> Unit,
+    vm: MainViewModel = hiltViewModel(),
+    updates: UpdateViewModel = hiltViewModel(),
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val actions = remember { AppActions() }
     val confirm = remember { ConfirmState() }
     if (!state.loaded) return
+    LaunchedEffect(state.onboarded) { if (state.onboarded) updates.checkOnOpen() }
     val start = remember { if (state.onboarded) Routes.HOME else Routes.ONBOARDING }
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -130,7 +138,7 @@ fun AppRoot(link: Uri?, onLinkHandled: () -> Unit, vm: MainViewModel = hiltViewM
     LaunchedEffect(link, route != null) {
         val uri = link ?: return@LaunchedEffect
         if (route == null) return@LaunchedEffect
-        handleLink(uri, nav, actions)
+        if (uri.host == "update") updates.checkNow() else handleLink(uri, nav, actions)
         onLinkHandled()
     }
 
@@ -209,6 +217,7 @@ fun AppRoot(link: Uri?, onLinkHandled: () -> Unit, vm: MainViewModel = hiltViewM
                 ConfirmMoment(confirm, Modifier.align(Alignment.BottomCenter))
             }
         }
+        UpdatePrompt(updates)
         actions.which?.let { req ->
             WhichCardSheet(req, nav, onDismiss = { actions.which = null })
         }

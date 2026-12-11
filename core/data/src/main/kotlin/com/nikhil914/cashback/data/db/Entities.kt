@@ -31,6 +31,13 @@ data class UserCardEntity(
     val manualSetAt: Long? = null,
     val detectedFromSms: Boolean = false,
     val notificationPackage: String? = null,
+    /**
+     * Why the app changed [isActive] on its own: CLOSED (bank said so) or STALE (no message for a year).
+     * MANUAL once the user sets it, so the app leaves it alone. Null while the app has not touched it.
+     */
+    val autoStatus: String? = null,
+    /** When the bank message about closing the card arrived. */
+    val closedAt: Long? = null,
 )
 
 @Serializable

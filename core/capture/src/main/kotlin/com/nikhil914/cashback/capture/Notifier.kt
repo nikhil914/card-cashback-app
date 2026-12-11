@@ -29,6 +29,7 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
             "spend" to "Minimum spend and caps",
             "offers" to "Offers",
             "catalog" to "Card rules",
+            "updates" to "App updates",
         ).forEach { (id, name) -> nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT)) }
     }
 
@@ -42,6 +43,7 @@ class Notifier @Inject constructor(@ApplicationContext private val context: Cont
         "statement" -> Style(0xFF92400E.toInt(), R.string.action_open_bills, "cashback://bills")
         "spend" -> Style(0xFF92400E.toInt(), R.string.action_open_plan, "cashback://plan")
         "offers" -> Style(0xFF6D28D9.toInt(), R.string.action_see_offer, "cashback://offers")
+        "updates" -> Style(0xFF15803D.toInt(), R.string.action_update, "cashback://update")
         else -> Style(0xFF1D4ED8.toInt(), R.string.action_open_cards, "cashback://cards")
     }
 

@@ -31,7 +31,7 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                val allowed = SenderFilter.isBankSender(sender, ingest)
+                val allowed = SenderFilter.shouldRead(sender, body, ingest)
                 val result = if (allowed) withTimeoutOrNull(8_000) { ingest.ingest(sender, body, receivedAt, fromNotification = false) } else null
                 wakeLog.record("SMS", "${if (allowed) result ?: "TIMEOUT" else "SKIPPED"}", started)
             } finally {

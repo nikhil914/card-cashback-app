@@ -15,6 +15,7 @@ import com.nikhil914.cashback.engine.model.Category
 import com.nikhil914.cashback.parser.Banks
 import com.nikhil914.cashback.parser.CardClosure
 import com.nikhil914.cashback.parser.ClosureNotice
+import com.nikhil914.cashback.parser.GenericCandidate
 import com.nikhil914.cashback.parser.GenericExtractor
 import com.nikhil914.cashback.parser.Merchants
 import com.nikhil914.cashback.parser.MessageType
@@ -111,20 +112,25 @@ class Ingest @Inject constructor(
         if (db.misc().rawExists(h) > 0) return IngestResult.DUPLICATE
         val source = if (fromNotification) "NOTIFICATION" else "SMS"
         val at = Instant.ofEpochMilli(receivedAt)
-        val closure = if (isPromo(sender)) null else CardClosure.detect(body, sender)
+        // AD- senders only send promotions. Bank senders send alerts too, so closures and spends are checked first.
+        val adSender = sender.uppercase().startsWith("AD-")
+        val closure = if (adSender) null else CardClosure.detect(body, sender)
         val parsed = if (closure != null) null else parser().parse(body, at, fromNotification)
+        val generic = if (closure != null || parsed != null || adSender) null else GenericExtractor.extract(body)?.takeIf { !it.looksLikePayment }
         val result = db.withTransaction {
             val r = when {
                 closure != null -> closeCard(closure, sender, receivedAt)
-                parsed != null -> store(parsed, h, source, sender)
+                parsed != null -> store(parsed, h, source, sender, receivedAt)
+                generic != null -> storeGeneric(generic, sender, receivedAt, h, source)
                 isPromo(sender) -> storeOffer(sender, body, at)
-                else -> storeGeneric(sender, body, receivedAt, h, source)
+                else -> IngestResult.IGNORED
             }
             val status = when (r) {
                 IngestResult.OFFER -> "OFFER"
                 IngestResult.REVIEW -> "REVIEW"
                 IngestResult.IGNORED -> "IGNORED"
                 IngestResult.CLOSED -> "CLOSURE"
+                IngestResult.DUPLICATE -> "DUPLICATE"
                 else -> "PARSED"
             }
             db.misc().insertRaw(RawMessageEntity(0, h, sender, body, receivedAt, status, source))
@@ -187,7 +193,7 @@ class Ingest @Inject constructor(
     suspend fun senderAllowlist(): Set<String> = settings.current().senderAllowlist
 
     private suspend fun isPromo(sender: String): Boolean =
-        OfferParser.isPromoSender(sender, settings.current().senderAllowlist)
+        Banks.isKnownSender(sender) || OfferParser.isPromoSender(sender, senderAllowlist())
 
     private suspend fun storeOffer(sender: String, body: String, at: Instant): IngestResult {
         val o = OfferParser.parse(sender, body, at) ?: return IngestResult.IGNORED
@@ -204,11 +210,10 @@ class Ingest @Inject constructor(
         return IngestResult.OFFER
     }
 
-    private suspend fun storeGeneric(sender: String, body: String, receivedAt: Long, h: String, source: String): IngestResult {
+    private suspend fun storeGeneric(c: GenericCandidate, sender: String, receivedAt: Long, h: String, source: String): IngestResult {
         if (receivedAt < System.currentTimeMillis() - YEAR_MS) return IngestResult.IGNORED
-        val c = GenericExtractor.extract(body) ?: return IngestResult.IGNORED
-        if (c.looksLikePayment) return IngestResult.IGNORED
         val card = c.last4?.let { l4 -> db.cards().all().firstOrNull { it.last4 == l4 } }
+        if (seenElsewhere(sender, c.currency, c.amount, card?.id, receivedAt, receivedAt) != null) return IngestResult.DUPLICATE
         val n = c.merchant?.let(Merchants::normalise)
         val amountAed = if (c.currency == "AED") c.amount else Fx.toAedEstimate(c.amount, c.currency) ?: c.amount
         db.transactions().insert(
@@ -225,11 +230,18 @@ class Ingest @Inject constructor(
         return IngestResult.REVIEW
     }
 
-    private suspend fun store(p: ParsedMessage, h: String, source: String, sender: String): IngestResult {
+    private suspend fun store(p: ParsedMessage, h: String, source: String, sender: String, receivedAt: Long): IngestResult {
         val card = findOrCreateCard(p, sender)
         if (card == null && p.timestamp.toEpochMilli() < System.currentTimeMillis() - YEAR_MS) return IngestResult.IGNORED
         return when (p.type) {
-            MessageType.PURCHASE, MessageType.AUTH_HOLD, MessageType.REFUND -> storeTransaction(p, card, h, source)
+            MessageType.PURCHASE, MessageType.AUTH_HOLD, MessageType.REFUND -> {
+                val amount = p.amount ?: return IngestResult.IGNORED
+                val twin = seenElsewhere(sender, p.currency, amount, card?.id, p.timestamp.toEpochMilli(), receivedAt)
+                // A bank template reading beats an unconfirmed guess from a wallet or unknown app: replace it.
+                if (twin != null && !(twin.needsReview && !twin.confirmed)) return IngestResult.DUPLICATE
+                twin?.let { db.transactions().delete(it) }
+                storeTransaction(p, card, h, source)
+            }
             MessageType.PAYMENT -> {
                 if (card == null) return IngestResult.REVIEW
                 val amount = p.amount ?: return IngestResult.IGNORED
@@ -294,6 +306,21 @@ class Ingest @Inject constructor(
         )
         p.available?.let { if (card != null) updateAvailable(card, it, at) }
         return if (card == null) IngestResult.REVIEW else IngestResult.TRANSACTION
+    }
+
+    /**
+     * The same spend if it already came in from another sender or app, such as the bank's SMS and its app
+     * alert, or a wallet app's alert. Same currency and amount, a matching or unknown card, and within
+     * [DUPLICATE_WINDOW_MS] of the message's time or its receive time.
+     */
+    private suspend fun seenElsewhere(sender: String, currency: String, amount: BigDecimal, cardId: Long?, at: Long, receivedAt: Long): TransactionEntity? {
+        val from = minOf(at, receivedAt) - DUPLICATE_WINDOW_MS
+        val to = maxOf(at, receivedAt) + DUPLICATE_WINDOW_MS
+        return db.transactions().fromOtherSenders(from, to, sender).firstOrNull { t ->
+            t.currency.equals(currency, ignoreCase = true) &&
+                t.originalAmount?.toBigDecimalOrNull()?.abs()?.compareTo(amount.abs()) == 0 &&
+                (cardId == null || t.userCardId == null || t.userCardId == cardId)
+        }
     }
 
     /** A higher available limit than the purchase explains means a payment we were not told about. */
@@ -376,6 +403,7 @@ class Ingest @Inject constructor(
 
     companion object {
         const val YEAR_MS = 365L * 86_400_000
+        const val DUPLICATE_WINDOW_MS = 30L * 60_000
 
         fun normaliseBank(raw: String): String = when (raw.uppercase().replace(" ", "")) {
             "ENBD", "EMIRATESNBD" -> "Emirates NBD"

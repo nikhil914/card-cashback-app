@@ -9,6 +9,7 @@ import com.nikhil914.cashback.data.repo.Ingest
 import com.nikhil914.cashback.data.repo.IngestResult
 import com.nikhil914.cashback.data.repo.SettingsRepository
 import com.nikhil914.cashback.data.repo.WakeLog
+import com.nikhil914.cashback.parser.Banks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,8 @@ data class ScanProgress(
 )
 
 /**
- * Reads the SMS inbox with a cursor, filtered to bank and AD- senders in SQL.
+ * Reads the SMS inbox with a cursor, filtered in SQL to bank and AD- senders, plus messages from any
+ * sender that mention a card (checked again in code before they are parsed).
  * Full scan (last year) at onboarding or on "Rescan"; otherwise only messages newer than the last scan.
  */
 @Singleton
@@ -57,14 +59,15 @@ class InboxScanner @Inject constructor(
     private suspend fun scan(since: Long, kind: String): Int = mutex.withLock {
         if (!hasPermission()) return 0
         val started = System.currentTimeMillis()
-        val senders = settings.current().senderAllowlist.filter { it.isNotBlank() }
-        val likes = (senders.map { "%$it%" } + "AD-%")
+        val senders = ingest.senderAllowlist().filter { it.isNotBlank() }
+        val likes = senders.map { "%$it%" } + Banks.KNOWN_SENDERS.map { "$it%" } + "AD-%"
         val selection = buildString {
             append(Telephony.Sms.DATE).append(" > ? AND (")
             append(likes.joinToString(" OR ") { "${Telephony.Sms.ADDRESS} LIKE ?" })
+            append(" OR ${Telephony.Sms.BODY} LIKE ?")
             append(")")
         }
-        val args = arrayOf(since.toString()) + likes.toTypedArray()
+        val args = arrayOf(since.toString()) + likes.toTypedArray() + "%card%"
         var processed = 0
         var found = 0
         var newest = since
@@ -85,8 +88,10 @@ class InboxScanner @Inject constructor(
                     val addr = c.getString(iAddr) ?: continue
                     val body = c.getString(iBody) ?: continue
                     val date = c.getLong(iDate)
-                    val r = ingest.ingest(addr, body, date, fromNotification = false, notify = false)
-                    if (r != IngestResult.DUPLICATE && r != IngestResult.IGNORED) found++
+                    if (SenderFilter.shouldRead(addr, body, senders)) {
+                        val r = ingest.ingest(addr, body, date, fromNotification = false, notify = false)
+                        if (r != IngestResult.DUPLICATE && r != IngestResult.IGNORED) found++
+                    }
                     if (date > newest) newest = date
                     processed++
                     if (processed % 50 == 0) _progress.value = ScanProgress(true, processed, total, found)

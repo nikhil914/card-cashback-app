@@ -1,22 +1,29 @@
 package com.nikhil914.cashback.capture
 
 import android.app.Notification
+import android.content.ComponentName
+import android.os.Bundle
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.nikhil914.cashback.data.repo.Ingest
 import com.nikhil914.cashback.data.repo.SettingsRepository
 import com.nikhil914.cashback.data.repo.WakeLog
+import com.nikhil914.cashback.parser.GenericExtractor
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Reads alerts from bank apps that do not send SMS. Every other app's notification is ignored at once. */
+/**
+ * Reads card alerts from app notifications. Apps on the bank app list are always read. Any other app's
+ * notification is read only when its text looks like a card spend (amount, currency and a card number or
+ * spend word), which covers wallet apps and bank apps not on the list. Chat and SMS apps are skipped:
+ * SMS is read directly, and chats are not bank alerts.
+ */
 @AndroidEntryPoint
 class BankNotificationListener : NotificationListenerService() {
     @Inject lateinit var ingest: Ingest
@@ -25,31 +32,83 @@ class BankNotificationListener : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @Volatile private var allowlist: Set<String> = emptySet()
-
-    override fun onCreate() {
-        super.onCreate()
-        settings.settings.onEach { allowlist = it.packageAllowlist }.launchIn(scope)
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Alerts posted while the listener was not running are still in the shade: read them now.
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        active.forEach(::handle)
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val pkg = sbn.packageName
-        if (pkg !in allowlist) return
-        val extras = sbn.notification?.extras ?: return
-        val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-            ?: return
-        val started = System.currentTimeMillis()
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        // The system unbinds the listener after a crash or under memory pressure. Ask to be bound again.
+        runCatching { requestRebind(ComponentName(this, BankNotificationListener::class.java)) }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
+
+    private fun handle(sbn: StatusBarNotification) {
+        val pkg = sbn.packageName ?: return
+        if (pkg == packageName) return
+        val n = sbn.notification ?: return
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
+        val text = textOf(n.extras ?: return) ?: return
         val postTime = sbn.postTime
         scope.launch {
+            // Read settings here rather than from a cached copy, so alerts that arrive while the
+            // service is starting are not dropped against an empty list.
+            val listed = pkg in settings.current().packageAllowlist
+            if (!listed && (pkg in skippedPackages() || !GenericExtractor.looksLikeCardSpend(text))) return@launch
+            val started = System.currentTimeMillis()
             val r = ingest.ingest(pkg, text, postTime, fromNotification = true)
             wakeLog.record("NOTIFICATION", r.name, started)
         }
     }
 
+    private fun skippedPackages(): Set<String> {
+        val sms = runCatching { Telephony.Sms.getDefaultSmsPackage(this) }.getOrNull()
+        return if (sms == null) SKIPPED_PACKAGES else SKIPPED_PACKAGES + sms
+    }
+
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        /** SMS apps (their alerts repeat SMS the app reads directly) and chat apps. */
+        val SKIPPED_PACKAGES = setOf(
+            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
+            "com.android.messaging", "com.microsoft.android.smsorganizer", "com.truecaller",
+            "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms",
+            "com.facebook.orca", "com.instagram.android", "com.discord", "com.slack", "com.microsoft.teams",
+            "im.thebot.messenger", "com.viber.voip", "com.tencent.mm", "jp.naver.line.android", "com.snapchat.android",
+        )
+
+        /**
+         * Joins every text field of a notification. Bank apps split an alert between the title and the
+         * text, collapse it to one line until it is expanded, or post it as inbox or messaging style lines.
+         */
+        fun textOf(extras: Bundle): String? {
+            val parts = ArrayList<String>()
+            fun add(cs: CharSequence?) {
+                val s = cs?.toString()?.trim().orEmpty()
+                if (s.isEmpty()) return
+                // Skip a part already contained in another, such as the short text inside the big text.
+                if (parts.any { it.contains(s) }) return
+                parts.removeAll { s.contains(it) }
+                parts += s
+            }
+            // The alert body goes last: some templates expect the message to end where the alert ends.
+            add(extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            add(extras.getCharSequence(Notification.EXTRA_TITLE))
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach(::add)
+            @Suppress("DEPRECATION")
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.forEach { m -> (m as? Bundle)?.getCharSequence("text")?.let(::add) }
+            add(extras.getCharSequence(Notification.EXTRA_TEXT))
+            add(extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            return parts.joinToString("\n").ifBlank { null }
+        }
     }
 }

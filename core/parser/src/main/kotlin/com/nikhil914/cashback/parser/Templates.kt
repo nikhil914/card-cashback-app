@@ -41,7 +41,8 @@ object Templates {
 
     /**
      * Converts Python `(?P<name>` groups to Java `(?<name>` and strips characters Java does not allow
-     * in group names, keeping a map from the original names.
+     * in group names, keeping a map from the original names. Matching ignores case, since banks change
+     * capitalisation between SMS and app alerts.
      */
     fun compile(t: Template): CompiledTemplate {
         val names = LinkedHashMap<String, String>()
@@ -57,6 +58,6 @@ object Templates {
             names[original] = n
             "(?<$n>"
         }
-        return CompiledTemplate(t, Regex(converted, setOf(RegexOption.DOT_MATCHES_ALL)), names)
+        return CompiledTemplate(t, Regex(converted, setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), names)
     }
 }

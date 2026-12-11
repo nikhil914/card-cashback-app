@@ -40,7 +40,8 @@ class SmsParser(templates: List<Template>) {
 
     /** First matching template wins. Returns null when nothing matches. */
     fun parse(body: String, receivedAt: Instant, fromNotification: Boolean = false): ParsedMessage? {
-        val text = body.replace(' ', ' ')
+        // Banks wrap lines and double spaces differently between SMS and app alerts; templates use single spaces.
+        val text = body.replace('\u00A0', ' ').replace(WHITESPACE, " ").trim()
         for ((index, t) in compiled.withIndex()) {
             val isNotificationTemplate = t.template.channel == "notification"
             if (isNotificationTemplate != fromNotification && !(fromNotification && t.template.channel == null)) continue
@@ -88,6 +89,7 @@ class SmsParser(templates: List<Template>) {
     }
 
     companion object {
+        private val WHITESPACE = Regex("""\s+""")
         val HOLD = Regex("TEMPORARY HOLD|PRE-?AUTH", RegexOption.IGNORE_CASE)
 
         fun bundled(extra: List<Template> = emptyList()): SmsParser = SmsParser(Templates.bundled() + extra)

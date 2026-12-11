@@ -86,6 +86,13 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM txn WHERE rawTextHash = :hash")
     suspend fun countByHash(hash: String): Int
 
+    /** Spends in a time window that came from a different sender or app than [sender], for cross-channel duplicates. */
+    @Query(
+        "SELECT t.* FROM txn t JOIN raw_message r ON r.hash = t.rawTextHash " +
+            "WHERE t.timestamp >= :from AND t.timestamp <= :to AND r.sender != :sender AND t.type != 'PAYMENT'",
+    )
+    suspend fun fromOtherSenders(from: Long, to: Long, sender: String): List<TransactionEntity>
+
     @Insert
     suspend fun insert(t: TransactionEntity): Long
 

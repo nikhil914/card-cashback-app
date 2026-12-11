@@ -8,6 +8,7 @@ import androidx.room.Room
 import com.nikhil914.cashback.data.db.AppDatabase
 import com.nikhil914.cashback.data.db.DatabaseKey
 import com.nikhil914.cashback.data.db.MIGRATION_1_2
+import com.nikhil914.cashback.data.db.MIGRATION_2_3
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,7 +29,7 @@ object DataModule {
         val factory = SupportOpenHelperFactory(DatabaseKey.passphrase(context))
         return Room.databaseBuilder(context, AppDatabase::class.java, "cashback.db")
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .fallbackToDestructiveMigration(true)
             .build()
     }

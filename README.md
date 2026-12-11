@@ -7,6 +7,9 @@ Personal Android app that maximizes cashback across UAE credit cards.
 - Reads bank SMS and app notifications to add spend automatically.
 - Tracks bills, payments and statement dates.
 - Finds offers in promotional SMS.
+- Adds a card from a photo: reads the bank, card and last 4 digits on the phone (ML Kit text recognition).
+- Marks cards inactive when the bank sends a closure message, and sets aside cards with no message for a year.
+- Checks GitHub Releases for a newer version and installs it from inside the app.
 
 Sideloaded APK for personal use. All data stays on the device.
 
@@ -17,6 +20,9 @@ Open the page on the phone, download the APK and install it (allow installs from
 
 Each push to main also publishes `cashback-debug.apk` to the [Debug build](../../releases/tag/debug) pre-release.
 Releases and debug builds share one signing key, so any newer build installs over the old one and keeps your data.
+
+The app checks for a newer release when it opens (at most every 6 hours) and in its daily job, then offers to
+download and install it. Allow "Install unknown apps" for Cashback the first time.
 
 ## Release
 

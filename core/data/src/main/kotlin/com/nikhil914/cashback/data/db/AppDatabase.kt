@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PaymentEntity::class, CashbackPostedEntity::class, OfferEntity::class, UserTemplateEntity::class,
         RawMessageEntity::class, WakeEventEntity::class, RuleOverrideEntity::class, AiLabelEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,5 +29,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
             "CREATE TABLE IF NOT EXISTS `ai_label` (`normalisedName` TEXT NOT NULL, `category` TEXT NOT NULL, " +
                 "`source` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`normalisedName`))",
         )
+    }
+}
+
+/** Adds why and when a card was closed or set aside. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `user_card` ADD COLUMN `autoStatus` TEXT")
+        db.execSQL("ALTER TABLE `user_card` ADD COLUMN `closedAt` INTEGER")
     }
 }

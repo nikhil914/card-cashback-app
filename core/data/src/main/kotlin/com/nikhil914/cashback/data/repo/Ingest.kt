@@ -12,6 +12,9 @@ import com.nikhil914.cashback.engine.Fx
 import com.nikhil914.cashback.engine.Money
 import com.nikhil914.cashback.engine.Periods
 import com.nikhil914.cashback.engine.model.Category
+import com.nikhil914.cashback.parser.Banks
+import com.nikhil914.cashback.parser.CardClosure
+import com.nikhil914.cashback.parser.ClosureNotice
 import com.nikhil914.cashback.parser.GenericExtractor
 import com.nikhil914.cashback.parser.Merchants
 import com.nikhil914.cashback.parser.MessageType
@@ -54,7 +57,7 @@ sealed interface AiRead {
     data object Nothing : AiRead
 }
 
-enum class IngestResult { DUPLICATE, TRANSACTION, PAYMENT, STATEMENT, OFFER, REVIEW, IGNORED }
+enum class IngestResult { DUPLICATE, TRANSACTION, PAYMENT, STATEMENT, OFFER, REVIEW, CLOSED, IGNORED }
 
 /** Emits whenever captured data changes, so the widget and alerts can refresh without polling. */
 @Singleton
@@ -108,9 +111,11 @@ class Ingest @Inject constructor(
         if (db.misc().rawExists(h) > 0) return IngestResult.DUPLICATE
         val source = if (fromNotification) "NOTIFICATION" else "SMS"
         val at = Instant.ofEpochMilli(receivedAt)
-        val parsed = parser().parse(body, at, fromNotification)
+        val closure = if (isPromo(sender)) null else CardClosure.detect(body, sender)
+        val parsed = if (closure != null) null else parser().parse(body, at, fromNotification)
         val result = db.withTransaction {
             val r = when {
+                closure != null -> closeCard(closure, sender, receivedAt)
                 parsed != null -> store(parsed, h, source, sender)
                 isPromo(sender) -> storeOffer(sender, body, at)
                 else -> storeGeneric(sender, body, receivedAt, h, source)
@@ -119,6 +124,7 @@ class Ingest @Inject constructor(
                 IngestResult.OFFER -> "OFFER"
                 IngestResult.REVIEW -> "REVIEW"
                 IngestResult.IGNORED -> "IGNORED"
+                IngestResult.CLOSED -> "CLOSURE"
                 else -> "PARSED"
             }
             db.misc().insertRaw(RawMessageEntity(0, h, sender, body, receivedAt, status, source))
@@ -199,6 +205,7 @@ class Ingest @Inject constructor(
     }
 
     private suspend fun storeGeneric(sender: String, body: String, receivedAt: Long, h: String, source: String): IngestResult {
+        if (receivedAt < System.currentTimeMillis() - YEAR_MS) return IngestResult.IGNORED
         val c = GenericExtractor.extract(body) ?: return IngestResult.IGNORED
         if (c.looksLikePayment) return IngestResult.IGNORED
         val card = c.last4?.let { l4 -> db.cards().all().firstOrNull { it.last4 == l4 } }
@@ -220,6 +227,7 @@ class Ingest @Inject constructor(
 
     private suspend fun store(p: ParsedMessage, h: String, source: String, sender: String): IngestResult {
         val card = findOrCreateCard(p, sender)
+        if (card == null && p.timestamp.toEpochMilli() < System.currentTimeMillis() - YEAR_MS) return IngestResult.IGNORED
         return when (p.type) {
             MessageType.PURCHASE, MessageType.AUTH_HOLD, MessageType.REFUND -> storeTransaction(p, card, h, source)
             MessageType.PAYMENT -> {
@@ -305,11 +313,32 @@ class Ingest @Inject constructor(
         db.cards().update(fresh.copy(availableFils = Money.toFils(available), availableAt = at))
     }
 
+    /**
+     * Marks the card a closure message is about as inactive. With no last four digits, only a bank's
+     * single active card is closed. Returns IGNORED when no card fits.
+     */
+    private suspend fun closeCard(n: ClosureNotice, sender: String, receivedAt: Long): IngestResult {
+        val bank = (n.bank ?: Banks.fromSender(sender))?.let(::normaliseBank)
+        val card = when {
+            n.last4 != null && bank != null -> db.cards().byBankLast4(bank, n.last4!!)
+            n.last4 != null -> db.cards().all().filter { it.last4 == n.last4 }.singleOrNull()
+            bank != null -> db.cards().byBank(bank).singleOrNull()
+            else -> null
+        } ?: return IngestResult.IGNORED
+        if (card.closedAt != null && card.closedAt >= receivedAt) return IngestResult.CLOSED
+        db.cards().update(card.copy(isActive = false, autoStatus = "CLOSED", closedAt = receivedAt))
+        return IngestResult.CLOSED
+    }
+
     private suspend fun findOrCreateCard(p: ParsedMessage, sender: String): UserCardEntity? {
         val bank = normaliseBank(p.bank)
         val last4 = p.last4
+        val at = p.timestamp.toEpochMilli()
+        val recent = at > System.currentTimeMillis() - YEAR_MS
         if (last4 != null) {
-            db.cards().byBankLast4(bank, last4)?.let { return it }
+            db.cards().byBankLast4(bank, last4)?.let { return revive(it, at) }
+            // Messages older than a year fill in history for known cards but add no new ones.
+            if (!recent) return null
             val id = db.cards().insert(
                 UserCardEntity(bank = bank, nickname = "$bank ••$last4", last4 = last4, detectedFromSms = true, isActive = true),
             )
@@ -318,6 +347,7 @@ class Ingest @Inject constructor(
         val atBank = db.cards().byBank(bank)
         atBank.firstOrNull { it.notificationPackage == sender }?.let { return it }
         if (atBank.isEmpty()) {
+            if (!recent) return null
             val id = db.cards().insert(
                 UserCardEntity(
                     bank = bank, nickname = bank, detectedFromSms = true,
@@ -329,7 +359,24 @@ class Ingest @Inject constructor(
         return atBank.singleOrNull()
     }
 
+    /** A card set aside for being quiet comes back when a new message about it arrives. */
+    private suspend fun revive(card: UserCardEntity, at: Long): UserCardEntity {
+        if (card.isActive || card.autoStatus != "STALE" || at < System.currentTimeMillis() - YEAR_MS) return card
+        val back = card.copy(isActive = true, autoStatus = null)
+        db.cards().update(back)
+        return back
+    }
+
+    /** Sets aside cards found in messages that have had no message for a year. */
+    suspend fun setAsideStaleCards(): Int {
+        val n = db.cards().setAsideStale(System.currentTimeMillis() - YEAR_MS)
+        if (n > 0) bus.notify("CARD")
+        return n
+    }
+
     companion object {
+        const val YEAR_MS = 365L * 86_400_000
+
         fun normaliseBank(raw: String): String = when (raw.uppercase().replace(" ", "")) {
             "ENBD", "EMIRATESNBD" -> "Emirates NBD"
             "RAKBANK", "RAK" -> "RAKBANK"

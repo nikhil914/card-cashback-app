@@ -6,4 +6,5 @@
     <string name="action_open_plan">Open plan</string>
     <string name="action_see_offer">See offer</string>
     <string name="action_open_cards">Open cards</string>
+    <string name="action_update">Update</string>
 </resources>

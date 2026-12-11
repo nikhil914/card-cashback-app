@@ -116,6 +116,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.nikhil914.cashback.app.ui.design.CardPhotos
+import com.nikhil914.cashback.app.scan.CardScanner
+import com.nikhil914.cashback.parser.ScanCandidate
+import android.graphics.Bitmap
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
@@ -144,7 +147,18 @@ fun CardsScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
                 action = stringResource(R.string.add_card),
                 onAction = { nav.navigate(Routes.cardEdit(0)) },
             )
-            else -> Wallet(s.cards.sortedByDescending { it.entity.isActive }) { nav.navigate(Routes.cardDetail(it.entity.id)) }
+            else -> {
+                val (active, inactive) = s.cards.partition { it.entity.isActive }
+                var showInactive by rememberSaveable { mutableStateOf(false) }
+                if (active.isNotEmpty()) Wallet(active) { nav.navigate(Routes.cardDetail(it.entity.id)) }
+                if (inactive.isNotEmpty()) {
+                    TextLink(
+                        stringResource(if (showInactive) R.string.hide_inactive_cards else R.string.show_inactive_cards, inactive.size),
+                        { showInactive = !showInactive },
+                    )
+                    if (showInactive) Wallet(inactive) { nav.navigate(Routes.cardDetail(it.entity.id)) }
+                }
+            }
         }
         SectionHeader(stringResource(R.string.more_word))
         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -174,7 +188,7 @@ private fun Wallet(cards: List<com.nikhil914.cashback.data.repo.CardView>, onOpe
             ) {
                 CardChip(c.chip(), ChipSize.LARGE, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true))
                 Row(Modifier.align(Alignment.TopEnd).padding(Space.m)) {
-                    if (!c.entity.isActive) Pill(stringResource(R.string.inactive), Meaning.SECONDARY)
+                    if (!c.entity.isActive) Pill(stringResource(if (c.entity.autoStatus == "CLOSED") R.string.closed else R.string.inactive), Meaning.SECONDARY)
                     else StatusPill(c.pill())
                 }
             }
@@ -212,6 +226,7 @@ fun CardDetailScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltVi
         Spacer(Modifier.height(Space.l))
         val cat = c.catalogCard
         val rule = cat?.ruleFor(LocalDate.now().toString())
+        InactiveNote(c.entity)
         RuleBanner(cat, onConfirm = { cat?.let { nav.navigate(Routes.confirmRules(it.id)) } }, onLink = { nav.navigate(Routes.cardEdit(id)) })
         Spacer(Modifier.height(Space.m))
         CbCard {
@@ -252,6 +267,18 @@ fun CardDetailScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltVi
         }
         Spacer(Modifier.height(Space.xl))
     }
+}
+
+@Composable
+private fun InactiveNote(card: UserCardEntity) {
+    if (card.isActive) return
+    val text = when (card.autoStatus) {
+        "CLOSED" -> card.closedAt?.let { stringResource(R.string.card_closed_on, Periods.localDate(java.time.Instant.ofEpochMilli(it)).fmt()) }
+            ?: stringResource(R.string.card_closed)
+        "STALE" -> stringResource(R.string.card_stale)
+        else -> stringResource(R.string.card_inactive_note)
+    }
+    Text(text, style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.padding(bottom = Space.s))
 }
 
 @Composable
@@ -518,21 +545,24 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
     var toPay by remember { mutableStateOf("") }
     var minDue by remember { mutableStateOf("") }
     var posted by remember { mutableStateOf("") }
+    var scanPhoto by remember { mutableStateOf<Bitmap?>(null) }
+
+    fun fill(c: UserCardEntity) {
+        entity = c
+        nickname = c.nickname; bank = c.bank; last4 = c.last4.orEmpty(); catalogId = c.catalogCardId
+        limit = c.creditLimitFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
+        statementDay = c.statementDay?.toString().orEmpty(); dueDay = c.dueDay?.toString().orEmpty()
+        active = c.isActive
+        colour = c.colour
+        chosen.clear(); chosen.addAll(c.chosenCategories.split(',').mapNotNull { s -> runCatching { Category.valueOf(s.trim()) }.getOrNull() })
+        balance = c.manualBalanceFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
+        toPay = c.manualAmountToPayFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
+        minDue = c.manualMinDueFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
+    }
 
     LaunchedEffect(id) {
         if (id != 0L) {
-            vm.card(id)?.let { c ->
-                entity = c
-                nickname = c.nickname; bank = c.bank; last4 = c.last4.orEmpty(); catalogId = c.catalogCardId
-                limit = c.creditLimitFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
-                statementDay = c.statementDay?.toString().orEmpty(); dueDay = c.dueDay?.toString().orEmpty()
-                active = c.isActive
-                colour = c.colour
-                chosen.clear(); chosen.addAll(c.chosenCategories.split(',').mapNotNull { s -> runCatching { Category.valueOf(s.trim()) }.getOrNull() })
-                balance = c.manualBalanceFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
-                toPay = c.manualAmountToPayFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
-                minDue = c.manualMinDueFils?.let { Money.fromFils(it).toPlainString() }.orEmpty()
-            }
+            vm.card(id)?.let(::fill)
             loaded = true
         }
     }
@@ -542,11 +572,42 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
     val rule = selectedCatalog?.ruleFor(LocalDate.now().toString())
     val shownColour = if (colour != 0) colour else presetColour(catalogId, id)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen)) {
         ScreenTitle(stringResource(if (id == 0L) R.string.add_card else R.string.edit_card))
         CardChip(entity.copy(nickname = nickname.ifBlank { bank }, last4 = last4.ifBlank { null }, catalogCardId = catalogId, colour = shownColour).chip(), ChipSize.LARGE, Modifier.fillMaxWidth())
-        CardPhotoSection(id)
+        CardScanSection(
+            catalog = catalog.cards,
+            onScanned = { out ->
+                val r = out.result
+                // A scan of a card already in the list (found from messages, say) updates that card.
+                val existing = if (entity.id == 0L && r.last4 != null) {
+                    snap?.cards?.map { it.entity }?.firstOrNull { e ->
+                        e.last4 == r.last4 && (r.bank == null || e.bank.equals(r.bank, ignoreCase = true))
+                    }
+                } else null
+                existing?.let(::fill)
+                val card = r.best
+                if (card != null) {
+                    catalogId = card.id
+                    bank = card.bank
+                    if (nickname.isBlank() || existing?.detectedFromSms == true) nickname = card.name.removeSuffix(" Credit Card")
+                } else if (r.bank != null && bank.isBlank()) {
+                    bank = r.bank!!
+                }
+                r.last4?.let { last4 = it }
+                if (entity.id != 0L) scope.launch { CardPhotos.saveBitmap(context, entity.id, out.photo) } else scanPhoto = out.photo
+                existing
+            },
+            onPick = { picked ->
+                catalogId = picked.id
+                bank = picked.bank
+                nickname = picked.name.removeSuffix(" Credit Card")
+            },
+            selectedId = catalogId,
+        )
+        CardPhotoSection(entity.id, hasPending = scanPhoto != null)
         SectionHeader(stringResource(R.string.colour))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             CARD_COLOURS.forEach { argb ->
@@ -616,6 +677,7 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
                     statementDay = statementDay.toIntOrNull()?.coerceIn(1, 31),
                     dueDay = dueDay.toIntOrNull()?.coerceIn(1, 31),
                     isActive = active,
+                    autoStatus = if (active != entity.isActive) "MANUAL" else entity.autoStatus,
                     colour = shownColour,
                     chosenCategories = chosen.joinToString(",") { it.name },
                     manualBalanceFils = Amounts.parse(balance)?.let(Money::toFils),
@@ -624,11 +686,14 @@ fun CardEditScreen(nav: NavHostController, id: Long, vm: AppViewModel = hiltView
                     manualSetAt = if (manualChanged) System.currentTimeMillis() else entity.manualSetAt,
                 )
                 if (posted.isNotBlank() && view != null) vm.setPosted(id, view.period.start, Amounts.parse(posted))
-                vm.saveCard(updated) { nav.popBackStack() }
+                val photo = scanPhoto
+                vm.saveCard(updated) { newId ->
+                    if (photo != null) scope.launch { CardPhotos.saveBitmap(context, newId, photo); nav.popBackStack() } else nav.popBackStack()
+                }
             })
-            if (id != 0L) SecondaryButton(stringResource(R.string.delete), {
+            if (entity.id != 0L) SecondaryButton(stringResource(R.string.delete), {
                 vm.deleteCard(entity)
-                CardPhotos.delete(context, id)
+                CardPhotos.delete(context, entity.id)
                 nav.popBackStack(Routes.CARDS, inclusive = false)
             })
         }
@@ -704,8 +769,74 @@ fun ConfirmRulesScreen(nav: NavHostController, id: String, vm: AppViewModel = hi
     }
 }
 
+/** Take or choose a photo of the card; the app reads which card it is and its last four digits. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardPhotoSection(id: Long) {
+private fun CardScanSection(
+    catalog: List<CatalogCard>,
+    onScanned: (CardScanner.Outcome) -> UserCardEntity?,
+    onPick: (ScanCandidate) -> Unit,
+    selectedId: String?,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var others by remember { mutableStateOf<List<ScanCandidate>>(emptyList()) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val foundText = stringResource(R.string.scan_found)
+    val notSureText = stringResource(R.string.scan_not_sure)
+    val failedText = stringResource(R.string.scan_failed)
+    val existingText = stringResource(R.string.scan_existing)
+
+    fun run(uri: Uri) {
+        busy = true
+        note = null
+        scope.launch {
+            val out = CardScanner.scan(context, uri, catalog)
+            busy = false
+            if (out == null) { note = failedText; return@launch }
+            val existing = onScanned(out)
+            val r = out.result
+            val parts = listOfNotNull(r.best?.name ?: r.bank, r.last4?.let { "••$it" })
+            note = buildString {
+                append(if (r.best != null) foundText.format(parts.joinToString(" ")) else notSureText)
+                existing?.let { append(" ").append(existingText.format(it.nickname)) }
+            }
+            others = r.matches.map { it.card }.filter { it.id != r.best?.id }.take(3)
+        }
+    }
+
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) run(uri) else CardScanner.clearCameraFile(context)
+    }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) run(uri) }
+
+    SectionHeader(stringResource(R.string.scan_card))
+    Text(stringResource(R.string.scan_card_hint), style = CbType.caption, color = Cb.colors.textSecondary)
+    ButtonRow {
+        PrimaryButton(stringResource(R.string.scan_take_photo), {
+            val uri = CardScanner.cameraUri(context)
+            cameraUri = uri
+            runCatching { takePicture.launch(uri) }.onFailure { note = failedText }
+        }, Modifier.weight(1f), enabled = !busy)
+        SecondaryButton(stringResource(R.string.card_photo_choose), {
+            choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }, Modifier.weight(1f), enabled = !busy)
+    }
+    if (busy) Text(stringResource(R.string.scan_reading), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.padding(top = Space.s))
+    note?.let { Text(it, style = CbType.body, color = Cb.colors.textPrimary, modifier = Modifier.padding(top = Space.s)) }
+    if (others.isNotEmpty()) {
+        Text(stringResource(R.string.scan_or_maybe), style = CbType.caption, color = Cb.colors.textSecondary, modifier = Modifier.padding(top = Space.s))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            others.forEach { c -> CbFilterChip(c.id == selectedId, c.name.removeSuffix(" Credit Card"), { onPick(c) }) }
+        }
+    }
+}
+
+@Composable
+private fun CardPhotoSection(id: Long, hasPending: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version by CardPhotos.version.collectAsStateWithLifecycle()
@@ -716,7 +847,7 @@ private fun CardPhotoSection(id: Long) {
     }
     SectionHeader(stringResource(R.string.card_photo))
     if (id == 0L) {
-        Text(stringResource(R.string.card_photo_save_first), style = CbType.caption, color = Cb.colors.textSecondary)
+        Text(stringResource(if (hasPending) R.string.card_photo_from_scan else R.string.card_photo_save_first), style = CbType.caption, color = Cb.colors.textSecondary)
         return
     }
     Text(stringResource(R.string.card_photo_hint), style = CbType.caption, color = Cb.colors.textSecondary)

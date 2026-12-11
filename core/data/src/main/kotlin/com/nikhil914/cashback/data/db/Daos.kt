@@ -29,6 +29,18 @@ interface CardDao {
     @Query("SELECT * FROM user_card WHERE bank = :bank COLLATE NOCASE AND isActive = 1")
     suspend fun byBank(bank: String): List<UserCardEntity>
 
+    /**
+     * Sets aside cards found in messages when nothing about them (spend, payment or statement) is newer
+     * than [before]. Cards the user added or set active themselves are left alone.
+     */
+    @Query(
+        "UPDATE user_card SET isActive = 0, autoStatus = 'STALE' WHERE detectedFromSms = 1 AND isActive = 1 AND autoStatus IS NULL AND " +
+            "MAX(COALESCE((SELECT MAX(timestamp) FROM txn WHERE txn.userCardId = user_card.id), 0), " +
+            "COALESCE((SELECT MAX(date) FROM payment WHERE payment.userCardId = user_card.id), 0), " +
+            "COALESCE((SELECT MAX(createdAt) FROM statement WHERE statement.userCardId = user_card.id), 0)) BETWEEN 1 AND :before",
+    )
+    suspend fun setAsideStale(before: Long): Int
+
     @Insert
     suspend fun insert(card: UserCardEntity): Long
 

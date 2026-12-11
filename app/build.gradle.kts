@@ -88,6 +88,7 @@ dependencies {
     implementation(libs.glance.material3)
     implementation(libs.biometric)
     implementation(libs.mlkit.genai.prompt)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.okhttp)
 
     testImplementation(libs.junit4)

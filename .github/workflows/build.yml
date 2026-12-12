@@ -56,7 +56,9 @@ jobs:
         if: "!startsWith(github.ref, 'refs/tags/')"
         run: |
           if [ -n "$(git status --porcelain core/data/schemas)" ]; then
-            echo "::error title=Room schema::The database schema changed. Commit core/data/schemas (see the room-schemas artifact)."
+            git add -N core/data/schemas
+            git --no-pager diff core/data/schemas
+            echo "::error title=Room schema::The database schema changed. Commit core/data/schemas (see the diff above or the room-schemas artifact)."
             exit 1
           fi
 

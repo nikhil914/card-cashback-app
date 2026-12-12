@@ -28,13 +28,23 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Release key from CI secrets. Without it, release builds keep using the debug key.
+        val releaseKeystore = System.getenv("CASHBACK_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("CASHBACK_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CASHBACK_KEY_ALIAS")
+                keyPassword = System.getenv("CASHBACK_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

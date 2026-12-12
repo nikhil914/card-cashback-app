@@ -30,7 +30,6 @@ object DataModule {
         return Room.databaseBuilder(context, AppDatabase::class.java, "cashback.db")
             .openHelperFactory(factory)
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-            .fallbackToDestructiveMigration(true)
             .build()
     }
 

@@ -28,4 +28,5 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.work)
     ksp(libs.hilt.androidx.compiler)
+    testImplementation(libs.junit4)
 }

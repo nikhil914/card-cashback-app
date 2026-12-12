@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.os.Bundle
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
+import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import com.nikhil914.cashback.data.repo.Ingest
 import com.nikhil914.cashback.data.repo.SettingsRepository
@@ -15,6 +16,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -22,7 +26,8 @@ import javax.inject.Inject
  * Reads card alerts from app notifications. Apps on the bank app list are always read. Any other app's
  * notification is read only when its text looks like a card spend (amount, currency and a card number or
  * spend word), which covers wallet apps and bank apps not on the list. Chat and SMS apps are skipped:
- * SMS is read directly, and chats are not bank alerts.
+ * SMS is read directly, and chats are not bank alerts. These checks run on the posting thread, so the
+ * many notifications that are not card alerts cost no coroutine or settings read.
  */
 @AndroidEntryPoint
 class BankNotificationListener : NotificationListenerService() {
@@ -32,8 +37,22 @@ class BankNotificationListener : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** The bank app list, or null until settings have loaded once. */
+    private val allowlist = MutableStateFlow<Set<String>?>(null)
+    private val reposts = RepostCache()
+    @Volatile private var skipped: Set<String> = SKIPPED_PACKAGES
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch {
+            settings.settings.map { it.packageAllowlist }.distinctUntilChanged().collect { allowlist.value = it }
+        }
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
+        // The default SMS app can change between connections; look it up here, not for every notification.
+        skipped = skippedPackages()
         // Alerts posted while the listener was not running are still in the shade: read them now.
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         active.forEach(::handle)
@@ -47,21 +66,33 @@ class BankNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        // Once the user has seen an alert, the same text under the same key is a new purchase, not a re-post.
+        if (reason == REASON_CLICK || reason == REASON_CANCEL || reason == REASON_CANCEL_ALL) reposts.forget(sbn.key)
+    }
+
     private fun handle(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
-        val text = textOf(n.extras ?: return) ?: return
+        var text: String? = null
+        val verdict = NotificationGate.verdict(pkg, allowlist.value, skipped) {
+            n.extras?.let(::textOf).also { text = it }
+        }
+        if (verdict == NotificationGate.Verdict.SKIP) return
+        val body = text ?: n.extras?.let(::textOf) ?: return
+        if (reposts.isRepost(sbn.key, body)) return
         val postTime = sbn.postTime
         scope.launch {
-            // Read settings here rather than from a cached copy, so alerts that arrive while the
-            // service is starting are not dropped against an empty list.
-            val listed = pkg in settings.current().packageAllowlist
-            if (!listed && (pkg in skippedPackages() || !GenericExtractor.looksLikeCardSpend(text))) return@launch
+            if (verdict == NotificationGate.Verdict.CHECK_SETTINGS) {
+                // Settings have not loaded yet: read them now rather than drop an alert at service start.
+                val listed = pkg in settings.current().packageAllowlist
+                if (!listed && (pkg in skipped || !GenericExtractor.looksLikeCardSpend(body))) return@launch
+            }
             val started = System.currentTimeMillis()
-            val r = ingest.ingest(pkg, text, postTime, fromNotification = true)
+            val r = ingest.ingest(pkg, body, postTime, fromNotification = true)
             wakeLog.record("NOTIFICATION", r.name, started)
         }
     }

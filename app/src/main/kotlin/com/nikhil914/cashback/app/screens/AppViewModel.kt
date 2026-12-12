@@ -46,9 +46,11 @@ import com.nikhil914.cashback.parser.Template
 import com.nikhil914.cashback.parser.Templates
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,7 +96,8 @@ class AppViewModel @Inject constructor(
 
     val recentTransactions: Flow<List<TransactionEntity>> = db.transactions().observeRecent(1000)
 
-    val offers: Flow<List<OfferEntity>> = db.offers().observeActive(LocalDate.now().toEpochDay())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val offers: Flow<List<OfferEntity>> = portfolio.days().flatMapLatest { db.offers().observeActive(it.toEpochDay()) }
 
     val payments: Flow<List<PaymentEntity>> = db.bills().observePayments()
 
@@ -118,13 +121,17 @@ class AppViewModel @Inject constructor(
         withContext(Dispatchers.Main) { onSaved(id) }
     }
 
-    fun deleteCard(card: UserCardEntity) = launch { db.cards().delete(card) }
+    fun deleteCard(card: UserCardEntity) = launch {
+        db.cards().delete(card)
+        bus.notify("CARD")
+    }
 
     fun setPosted(cardId: Long, periodStart: LocalDate, amount: BigDecimal?) = launch {
         val existing = db.bills().posted(cardId, periodStart.toEpochDay())
         db.bills().upsertPosted(
             CashbackPostedEntity(existing?.id ?: 0, cardId, periodStart.toEpochDay(), amount?.let(Money::toFils) ?: 0),
         )
+        bus.notify("POSTED")
     }
 
     // Transactions
@@ -185,20 +192,28 @@ class AppViewModel @Inject constructor(
 
     fun confirmPayment(p: PaymentEntity, keep: Boolean) = launch {
         if (keep) db.bills().updatePayment(p.copy(confirmed = true)) else db.bills().deletePayment(p)
+        bus.notify("PAYMENT")
     }
 
     // Offers
 
-    fun dismissOffer(o: OfferEntity) = launch { db.offers().update(o.copy(dismissed = true)) }
+    fun dismissOffer(o: OfferEntity) = launch {
+        db.offers().update(o.copy(dismissed = true))
+        bus.notify("OFFER")
+    }
 
     // Rules
 
     fun confirmRules(cardId: String, rule: RuleVersion, onDone: () -> Unit) = launch {
         catalogRepo.confirmRules(cardId, rule)
+        bus.notify("RULES")
         withContext(Dispatchers.Main) { onDone() }
     }
 
-    fun resetRules(cardId: String) = launch { catalogRepo.resetRules(cardId) }
+    fun resetRules(cardId: String) = launch {
+        catalogRepo.resetRules(cardId)
+        bus.notify("RULES")
+    }
 
     // Capture
 

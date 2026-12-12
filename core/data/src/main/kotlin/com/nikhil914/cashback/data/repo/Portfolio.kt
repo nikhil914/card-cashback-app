@@ -29,15 +29,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -76,19 +82,33 @@ class Portfolio @Inject constructor(
 ) {
     fun today(): LocalDate = LocalDate.now(DUBAI)
 
+    /**
+     * Today's Dubai date, emitted again just after each Dubai midnight. Waits are capped at an
+     * hour because the monotonic clock behind delay() stops while the device sleeps.
+     */
+    fun days(): Flow<LocalDate> = flow {
+        while (true) {
+            val now = ZonedDateTime.now(DUBAI)
+            emit(now.toLocalDate())
+            val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(DUBAI)).toMillis()
+            delay((untilMidnight + 1_000).coerceAtMost(3_600_000))
+        }
+    }.distinctUntilChanged()
+
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun observe(): Flow<PortfolioSnapshot> =
-        merge(
-            db.cards().observeAll().map { },
-            db.transactions().observeRecent(1).map { },
-            db.bills().observeStatements().map { },
-            db.bills().observePayments().map { },
-            db.offers().observeActive(today().toEpochDay()).map { },
-            catalog.catalog.map { },
-        ).onStart { emit(Unit) }
-            .debounce(150)
-            .mapLatest { snapshot() }
-            .flowOn(Dispatchers.Default)
+        days().flatMapLatest { day ->
+            merge(
+                db.cards().observeAll().map { },
+                db.transactions().observeRecent(1).map { },
+                db.bills().observeStatements().map { },
+                db.bills().observePayments().map { },
+                db.offers().observeActive(day.toEpochDay()).map { },
+                catalog.catalog.map { },
+            ).onStart { emit(Unit) }
+                .debounce(150)
+                .mapLatest { snapshot(day) }
+        }.flowOn(Dispatchers.Default)
 
     suspend fun snapshot(today: LocalDate = today()): PortfolioSnapshot {
         val cards = db.cards().all()

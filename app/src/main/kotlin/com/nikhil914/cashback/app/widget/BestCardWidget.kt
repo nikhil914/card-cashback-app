@@ -184,7 +184,7 @@ class BestCardWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = BestCardWidget()
 }
 
-/** Refreshes widgets only when data changes or the daily job runs; never on a timer. */
+/** Refreshes widgets when data changes, the daily job runs or the Dubai date rolls over. */
 @Singleton
 class WidgetUpdater @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -193,6 +193,7 @@ class WidgetUpdater @Inject constructor(
     @OptIn(FlowPreview::class)
     fun start(scope: CoroutineScope) {
         bus.changes.debounce(2_000).onEach { updateAll() }.launchIn(scope)
+        MidnightRefresh.schedule(context)
     }
 
     suspend fun updateAll() {

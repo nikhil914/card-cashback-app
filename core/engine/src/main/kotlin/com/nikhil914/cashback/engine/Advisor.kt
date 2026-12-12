@@ -42,7 +42,11 @@ data class OfferBonus(
         if (minSpendAed != null && purchase.amountAed < minSpendAed) return false
         if (merchantRegex == null) return true
         val m = purchase.merchant ?: return false
-        return Regex(merchantRegex, RegexOption.IGNORE_CASE).containsMatchIn(m)
+        return regex.getOrPut(merchantRegex) { Regex(merchantRegex, RegexOption.IGNORE_CASE) }.containsMatchIn(m)
+    }
+
+    private companion object {
+        val regex = java.util.concurrent.ConcurrentHashMap<String, Regex>()
     }
 
     fun value(purchase: Purchase): BigDecimal =

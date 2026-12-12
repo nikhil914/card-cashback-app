@@ -42,4 +42,26 @@ class OptimizerTest {
         assertEquals(listOf(2L), plan.cards.map { it.userCardId })
         assertEquals(aed(50), plan.totalAed)
     }
+
+    @Test fun `eight cards with a month of spend plan quickly`() {
+        val cats = listOf(DINING, GROCERY, FUEL, OTHER, ONLINE, UTILITIES)
+        val contexts = listOf(
+            ctx(adcb365), ctx(eiCashbackPlus), ctx(wio, limit = 20000), ctx(fabLike), ctx(alHilal),
+            ctx(perCategoryCap), ctx(pointsCard), ctx(adcb365),
+        )
+        val cards = contexts.mapIndexed { i, c ->
+            held(i + 1L, c, (1..60).map { j -> spend(20 + (j * 37) % 400, cats[j % cats.size], at = "2026-12-%02dT10:00:00Z".format(1 + j % 11)) })
+        }
+        val expected = mapOf(DINING to aed(3000), GROCERY to aed(2500), FUEL to aed(800), OTHER to aed(4000), UTILITIES to aed(1200))
+        val started = System.nanoTime()
+        val plan = Optimizer.plan(expected, cards)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue(ms < 3000, "plan took $ms ms")
+        assertEquals(expected.values.sumMoney(), plan.cards.flatMap { it.allocation.values }.sumMoney())
+    }
+
+    @Test fun `no category is left with a tiny remainder`() {
+        val plan = Optimizer.plan(mapOf(GROCERY to aed(2500), OTHER to aed(9000)), listOf(held(1, ctx(perCategoryCap)), held(2, ctx(wio, limit = 20000))))
+        plan.cards.flatMap { it.allocation.values }.forEach { assertTrue(it >= aed(50), "allocation $it") }
+    }
 }

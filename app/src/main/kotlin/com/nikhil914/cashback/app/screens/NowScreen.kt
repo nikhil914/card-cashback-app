@@ -101,7 +101,8 @@ fun NowScreen(nav: NavHostController, vm: AppViewModel = hiltViewModel()) {
     var editSlot by rememberSaveable { mutableStateOf<Int?>(null) }
 
     val s = snap
-    val plan by produceState<List<String>?>(null, s) {
+    // Keyed on the cards and their spend only: bills, payments and offers do not change the plan.
+    val plan by produceState<List<String>?>(null, s?.usableHeld) {
         val p = s ?: return@produceState
         if (p.usableHeld.isEmpty()) { value = emptyList(); return@produceState }
         val left = runCatching { vm.forecast().remaining }.getOrDefault(emptyMap())
